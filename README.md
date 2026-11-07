@@ -34,7 +34,7 @@ Upstream is an unattended Mac pipeline that publishes whatever it ranks highest.
 | **The run** | one pass: screen → fetch → summarize → publish | [two passes](#picking-the-days-stories-yourself) — a morning **pool** of headlines, then a build of only what you kept, so nothing is fetched or summarized until you pick |
 | **Picking** | — | swipe the pool on a phone or tablet; an **Issue** tab [prunes a published book and rebuilds it](#reviewing-what-a-run-picked) with no AI calls |
 | **Access** | loopback, bearer token for writes | [password auth](#reaching-the-dashboard-from-a-tablet) that closes reads too, published over Tailscale with HTTPS |
-| **Host** | macOS, LaunchAgent at 06:50 | macOS **or** [an always-on Linux box](#running-on-a-raspberry-pi-linux), with systemd units and a deploy script that tests on the target and rolls back |
+| **Host** | macOS, LaunchAgent at 07:45 | macOS **or** [an always-on Linux box](#running-on-a-raspberry-pi-linux), with systemd units and a deploy script that tests on the target and rolls back |
 | **Delivery** | Kindle email, iCloud Books | same, plus **Download EPUB** from the dashboard, because iCloud Books is macOS-only |
 | **AI cost** | ~16 calls a run | [6 on a full run, 3 on a curated one](#keeping-ai-usage-down); extended thinking off, usage logged per call |
 | **Languages** | pt-BR | en / es / pt-BR, [summaries left in each article's own language](#two-languages-in-one-book) without bleeding across a batch |
@@ -55,14 +55,14 @@ Everything above is covered by the test suite, which the deploy script runs **on
 - **en / es / pt-BR**, with summaries optionally left in each article's own language.
 - **Pick before you pay** — a pool of screened headlines you swipe through; only what you keep gets fetched and summarized.
 - **Reachable from a tablet** — password auth and a Tailscale tunnel, with the app still bound to loopback.
-- **Runs on a Pi** — systemd units, a persistent 06:50 timer, and a deploy that tests on the Pi and rolls back on failure.
+- **Runs on a Pi** — systemd units, a persistent 07:45 timer, and a deploy that tests on the Pi and rolls back on failure.
 
 ## Getting started
 
 You need [Python 3.11+](https://www.python.org/downloads/) and a terminal. It runs on macOS and on Linux; only iCloud Books delivery and the LaunchAgents are macOS-only, and each has a Linux counterpart below.
 
 > [!TIP]
-> For daily use, put this on a machine that is always awake. A laptop cannot run a 06:50 job while it is asleep, and the dashboard is only reachable while it is up — see [Running on a Raspberry Pi](#running-on-a-raspberry-pi-linux). On a laptop, both are best-effort.
+> For daily use, put this on a machine that is always awake. A laptop cannot run a 07:45 job while it is asleep, and the dashboard is only reachable while it is up — see [Running on a Raspberry Pi](#running-on-a-raspberry-pi-linux). On a laptop, both are best-effort.
 
 ```bash
 ./run.sh dashboard           # sets up .venv on first run → http://127.0.0.1:8765
@@ -483,7 +483,7 @@ Off by default. Put a TypeSafe key or a Vercel AI Gateway `vck_…` key in `.env
 ./scripts/install-daily-launchd.sh
 ```
 
-Runs `caffeinate -i .venv/bin/python main.py --all --pool` at **06:50** local
+Runs `caffeinate -i .venv/bin/python main.py --all --pool` at **07:45** local
 time, so the morning builds a candidate pool and publishes nothing until you
 pick. `caffeinate` holds off idle sleep for the length of the run; waking a
 sleeping Mac is a separate `pmset` job the script prints. Logs:
@@ -517,7 +517,7 @@ unload` first if you want the terminal copy.
 
 ## Running on a Raspberry Pi (Linux)
 
-An always-on box removes every sleep problem above: the dashboard stays reachable and the 06:50 run happens whether or not the laptop is open.
+An always-on box removes every sleep problem above: the dashboard stays reachable and the 07:45 run happens whether or not the laptop is open.
 
 From the Mac, with the Pi already on your tailnet and reachable by SSH key:
 
@@ -531,11 +531,11 @@ ssh -t you@pi-home '~/.local/bin/claude'       # log the AI backend in once
 | Unit | Does |
 | --- | --- |
 | `bitesize-dashboard.service` | `dashboard.py` on `127.0.0.1:8765`, started at boot, restarted on exit |
-| `bitesize-digest.timer` | `main.py --all --pool` daily at 06:50 Pi time; `Persistent=true` runs a missed day at boot |
+| `bitesize-digest.timer` | `main.py --all --pool` daily at 07:45 Pi time; `Persistent=true` runs a missed day at boot |
 
 Then `tailscale serve --bg --https=443 8765` publishes it (on 8444 instead if something such as Pi-hole already holds 443 on the Pi), and the script turns the Mac's 443 mapping off once the Pi answers. Logs stay in `output/logs/`. Check with `systemctl status bitesize-dashboard bitesize-digest.timer`; run the pool now with `sudo systemctl start bitesize-digest`.
 
-To ship later changes from the Mac: `scripts/deploy-to-pi.sh`. It sends the code but never `data/`, `output/`, `.env` or Google tokens, runs the test suite on the Pi, restarts `bitesize-dashboard`, and rolls back to the previous version if the tests or the health check fail. The 06:50 timer picks up the new code on its next run.
+To ship later changes from the Mac: `scripts/deploy-to-pi.sh`. It sends the code but never `data/`, `output/`, `.env` or Google tokens, runs the test suite on the Pi, restarts `bitesize-dashboard`, and rolls back to the previous version if the tests or the health check fail. The 07:45 timer picks up the new code on its next run.
 
 ## Configuration
 
@@ -569,7 +569,7 @@ Dashboard: `./run.sh dashboard` → http://127.0.0.1:8765 locally, or the `https
 
 **Books copy failed.** Delivery is best-effort. Check `icloud_books_dir` or skip with `--no-books`. On Linux it is off by design; use **Download EPUB**.
 
-**The morning run happened hours late.** The host was asleep at 06:50. launchd cannot run on a sleeping Mac and starts the missed job at the next wake, so the pool appears whenever you open the lid. `caffeinate` only helps once the job has started; waking the machine needs `sudo pmset repeat wakeorpoweron MTWRFSU 06:45:00`, and even then a scheduled wake on battery may come up dark or fall back to sleep before 06:50. An always-on Linux host removes the problem.
+**The morning run happened hours late.** The host was asleep at 07:45. launchd cannot run on a sleeping Mac and starts the missed job at the next wake, so the pool appears whenever you open the lid. `caffeinate` only helps once the job has started; waking the machine needs `sudo pmset repeat wakeorpoweron MTWRFSU 07:40:00`, and even then a scheduled wake on battery may come up dark or fall back to sleep before 07:45. An always-on Linux host removes the problem.
 
 **Logged in and the form will not go away.** Hard-reload the page. `[hidden] { display: none !important; }` in `dashboard_static/style.css` is what makes the login overlay hide at all — an author `display` rule outranks the browser's own `[hidden]` rule, so dropping it brings back an invisible overlay that eats every click.
 

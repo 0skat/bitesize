@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Move BiteSIze from this Mac to an always-on Linux box (a Raspberry Pi) on
-# your tailnet, so the dashboard and the 06:50 run no longer depend on the
+# your tailnet, so the dashboard and the 07:45 run no longer depend on the
 # laptop being awake.
 #
 #   scripts/move-to-pi.sh you@pi-home [--with-google]
@@ -160,7 +160,7 @@ cat <<EOF
 
 BiteSIze now runs on the Pi:
   Dashboard:  ${URL}
-  Daily pool: 06:50 Pi time (systemd timer, catches up after power cuts)
+  Daily pool: 07:45 Pi time (systemd timer, catches up after power cuts)
 
 One thing left — log the claude CLI in on the Pi, once:
   ssh -t ${HOST} '~/.local/bin/claude'     # follow the login link, then /exit

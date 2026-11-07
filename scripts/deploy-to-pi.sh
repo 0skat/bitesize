@@ -19,7 +19,7 @@ set -euo pipefail
 
 # ── per-app settings ────────────────────────────────────────────────────────
 APP="bitesize"                             # folder under ~ on the Pi
-SERVICE="bitesize-dashboard"               # systemd unit to restart (the 06:50 timer needs none)
+SERVICE="bitesize-dashboard"               # systemd unit to restart (the 07:45 timer needs none)
 HEALTH="http://127.0.0.1:8765/api/health"
 TEST_CMD=".venv/bin/python -m pytest tests/ -q -p no:cacheprovider"
 INSTALL_CMD=".venv/bin/pip install --quiet -r requirements.txt -r requirements-dev.txt"

@@ -128,17 +128,17 @@ Only reachable when the direct parse fails, i.e. when the model wraps its reply 
 
 ## The daily run stalls when the Mac sleeps
 
-**Expected:** The 06:50 LaunchAgent produces a finished EPUB each morning.
+**Expected:** The 07:45 LaunchAgent produces a finished EPUB each morning.
 
 **Actual (20 October 2026):** The job started at ~06:57, the Mac went into Deep Idle sleep mid-run, and the process sat at 0% CPU for roughly 100 minutes with its network calls failing — one `Claude call timed out (180s)` in the log. `pmset -g log` shows `Wake from Deep Idle ... due to ... UserActivity` at 08:40:05, which is when the run resumed. Wall-clock elapsed time is therefore misleading: a run that looks like it has hung for two hours may just be parked.
 
 The AI backend itself was fine throughout — a trivial `claude -p` probe during the stall returned in 2.4s, so this is not throttling or a usage limit.
 
-**Partly fixed:** the LaunchAgent now runs under `caffeinate -i`, which holds off idle sleep once the job has started. That does **not** wake a Mac that is already asleep at 06:50. `launchd` will run a missed `StartCalendarInterval` job when the machine next wakes, so the digest still arrives — just late, and tied to when someone opens the laptop.
+**Partly fixed:** the LaunchAgent now runs under `caffeinate -i`, which holds off idle sleep once the job has started. That does **not** wake a Mac that is already asleep at 07:45. `launchd` will run a missed `StartCalendarInterval` job when the machine next wakes, so the digest still arrives — just late, and tied to when someone opens the laptop.
 
-**Still open:** waking the machine needs `sudo pmset repeat wakeorpoweron MTWRFSU 06:45:00`, which the install script prints but cannot run for you. On a desktop that never sleeps, none of this applies.
+**Still open:** waking the machine needs `sudo pmset repeat wakeorpoweron MTWRFSU 07:40:00`, which the install script prints but cannot run for you. On a desktop that never sleeps, none of this applies.
 
-**Way out (6 November 2026):** run it on an always-on Linux box instead. `scripts/move-to-pi.sh` moves the install to a Raspberry Pi, where `bitesize-digest.timer` fires at 06:50 with `Persistent=true` and nothing sleeps mid-run. Stays open for anyone still running on a laptop.
+**Way out (6 November 2026):** run it on an always-on Linux box instead. `scripts/move-to-pi.sh` moves the install to a Raspberry Pi, where `bitesize-digest.timer` fires at 07:45 with `Persistent=true` and nothing sleeps mid-run. Stays open for anyone still running on a laptop.
 
 ## requirements.txt did not pin the lxml.html.clean shim
 

@@ -26,7 +26,7 @@ cat > "${PLIST}" <<EOF
   <!-- caffeinate -i holds off idle sleep for as long as the digest runs. A
        laptop that sleeps mid-run leaves the job parked at 0% CPU with its
        network calls timing out, resuming only when someone touches the
-       machine. This does not wake a Mac that is already asleep at 06:50 -
+       machine. This does not wake a Mac that is already asleep at 07:45 -
        see the pmset note this script prints. -->
   <key>ProgramArguments</key>
   <array>
@@ -42,9 +42,9 @@ cat > "${PLIST}" <<EOF
   <key>StartCalendarInterval</key>
   <dict>
     <key>Hour</key>
-    <integer>6</integer>
+    <integer>7</integer>
     <key>Minute</key>
-    <integer>50</integer>
+    <integer>45</integer>
   </dict>
   <key>StandardOutPath</key>
   <string>${ROOT}/output/logs/digest-stdout.log</string>
@@ -69,7 +69,7 @@ echo "  NOTE: launchd cannot run this on a sleeping Mac. caffeinate keeps the"
 echo "  machine awake once the job has started, but something has to wake it"
 echo "  first. Schedule that yourself (needs sudo, asks for your password):"
 echo
-echo "      sudo pmset repeat wakeorpoweron MTWRFSU 06:45:00"
+echo "      sudo pmset repeat wakeorpoweron MTWRFSU 07:40:00"
 echo
 echo "  Check with 'pmset -g sched'; clear with 'sudo pmset repeat cancel'."
 echo "  Without it, a missed run starts whenever the Mac next wakes."

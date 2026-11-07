@@ -4,7 +4,7 @@
 # install-daily-launchd.sh:
 #
 #   bitesize-dashboard.service  dashboard.py, started at boot, restarted on exit
-#   bitesize-digest.timer       main.py --all --pool every day at 06:50
+#   bitesize-digest.timer       main.py --all --pool every day at 07:45
 #
 # Unlike launchd on a sleeping Mac, the timer is Persistent: a run missed
 # while the box was off happens as soon as it boots, and nothing sleeps
@@ -106,10 +106,10 @@ EOF
 
 cat > "${TMP}/bitesize-digest.timer" <<EOF
 [Unit]
-Description=Run the BiteSIze pool every day at 06:50
+Description=Run the BiteSIze pool every day at 07:45
 
 [Timer]
-OnCalendar=*-*-* 06:50:00
+OnCalendar=*-*-* 07:45:00
 # Catch up on a run missed while the box was off.
 Persistent=true
 Unit=bitesize-digest.service
@@ -128,7 +128,7 @@ sudo systemctl enable --now bitesize-digest.timer
 echo
 echo "Installed:"
 echo "  bitesize-dashboard.service  http://127.0.0.1:${PORT}  (logs: output/logs/dashboard-*.log)"
-echo "  bitesize-digest.timer       daily 06:50 $(timedatectl show -p Timezone --value 2>/dev/null || true)  (logs: output/logs/digest-*.log)"
+echo "  bitesize-digest.timer       daily 07:45 $(timedatectl show -p Timezone --value 2>/dev/null || true)  (logs: output/logs/digest-*.log)"
 echo
 echo "  Status:   systemctl status bitesize-dashboard bitesize-digest.timer"
 echo "  Run now:  sudo systemctl start bitesize-digest"
