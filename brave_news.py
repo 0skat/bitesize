@@ -22,6 +22,7 @@ which at one query per section per day is about $1.50 a month.
 from __future__ import annotations
 
 import os
+import re
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -33,6 +34,18 @@ import requests
 from config import console, get_settings
 
 ENDPOINT = "https://api.search.brave.com/res/v1/news/search"
+
+# A different product from news search: it returns page content Brave has
+# already extracted, rather than a one-line description. Measured against our
+# own fetch, it is the right tool only where ours fails — on an article we
+# already extract well it returns less (NPR 3.5k against our 18k), and on one
+# we cannot read at all it returns thousands of characters where we had a
+# single line (This Is Anfield 117 -> 2161). Same key, same Search plan.
+CONTEXT_ENDPOINT = "https://api.search.brave.com/res/v1/llm/context"
+
+# Brave's own ceilings for the context endpoint.
+MAX_CONTEXT_TOKENS = 32768
+MAX_CONTEXT_SNIPPETS = 256
 
 # Brave's own cap. Asking for more is rejected rather than clamped.
 MAX_COUNT = 50
@@ -257,3 +270,115 @@ def fetch_sections(
             art["category"] = section
         out[section] = articles
     return out
+
+
+def _same_article(a: str, b: str) -> bool:
+    """True when two URLs point at the same article.
+
+    Host and path only, so http/https and a `www.` prefix do not cause a
+    miss, but a different path never matches — returning some other
+    publisher's text as this article's body would be worse than no body.
+    """
+    pa, pb = urlsplit((a or "").strip()), urlsplit((b or "").strip())
+    host_a = pa.netloc.lower().removeprefix("www.").split(":")[0]
+    host_b = pb.netloc.lower().removeprefix("www.").split(":")[0]
+    if not host_a or host_a != host_b:
+        return False
+    return pa.path.rstrip("/") == pb.path.rstrip("/")
+
+
+def _clean_context(snippets: list[Any]) -> str:
+    """Brave's markdown chunks as plain paragraphs, one per line.
+
+    The EPUB body renderer splits on newlines and escapes what it finds, so a
+    literal `## Heading` would be printed as-is. Chunks are also relevance
+    scored rather than contiguous, so this is a long excerpt of an article and
+    not a verbatim copy of one.
+    """
+    lines: list[str] = []
+    for snippet in snippets:
+        for raw in str(snippet or "").splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            # Markdown heading or bullet markers, left bare by the extractor.
+            line = re.sub(r"^#{1,6}\s*", "", line)
+            line = re.sub(r"^[-*+]\s+", "", line)
+            line = re.sub(r"\s+", " ", line).strip()
+            if line and line != "---":
+                lines.append(line)
+    return "\n".join(lines).strip()
+
+
+def context_text(
+    title: str,
+    url: str,
+    *,
+    max_tokens: int = 8192,
+    max_snippets: int = 50,
+    country: str = "us",
+    search_lang: str = "en",
+    key: str | None = None,
+    timeout: int | None = None,
+) -> str:
+    """Brave's extracted text for one article, or "" when it has none.
+
+    Queried by headline, because the endpoint takes a query rather than a URL;
+    only a result whose URL is the same article is used. Never raises, for the
+    same reason `search_news` does not: this runs inside the morning build.
+    """
+    title = (title or "").strip()
+    url = (url or "").strip()
+    if not title or not url:
+        return ""
+    token = key if key is not None else api_key()
+    if not token:
+        return ""
+
+    settings = get_settings()
+    params = {
+        "q": title,
+        "maximum_number_of_tokens": max(1024, min(int(max_tokens), MAX_CONTEXT_TOKENS)),
+        "maximum_number_of_snippets": max(1, min(int(max_snippets), MAX_CONTEXT_SNIPPETS)),
+        "country": country,
+        "search_lang": search_lang,
+    }
+
+    try:
+        response = requests.get(
+            CONTEXT_ENDPOINT,
+            params=params,
+            headers={"Accept": "application/json", "X-Subscription-Token": token},
+            timeout=timeout or getattr(settings, "feed_timeout", 15),
+        )
+    except requests.RequestException as exc:
+        console.print(f"  [yellow]⚠  Brave context: {exc}[/yellow]")
+        return ""
+
+    if not response.ok:
+        console.print(
+            f"  [yellow]⚠  Brave context: HTTP {response.status_code}[/yellow]"
+        )
+        return ""
+
+    try:
+        payload = response.json()
+    except ValueError:
+        console.print("  [yellow]⚠  Brave context: response was not JSON[/yellow]")
+        return ""
+
+    grounding = payload.get("grounding")
+    if not isinstance(grounding, dict):
+        return ""
+
+    for bucket in grounding.values():
+        if not isinstance(bucket, list):
+            continue
+        for item in bucket:
+            if not isinstance(item, dict):
+                continue
+            if _same_article(item.get("url") or "", url):
+                snippets = item.get("snippets")
+                if isinstance(snippets, list):
+                    return _clean_context(snippets)
+    return ""

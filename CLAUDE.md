@@ -64,6 +64,24 @@ Freshness is enforced twice before the screen, and both are off by default (0): 
 
 `brave_news.py` is an optional second source, off unless `brave_enabled` and a key (`BRAVE_API_KEY` beats the `brave_api_key` setting). `brave_mode=primary` skips the RSS fetch entirely; `supplement` merges. It returns `fetch_feed`-shaped dicts so everything downstream is unchanged, and it never raises — every failure path returns `[]` and logs, because a paid API must not abort a run. `scripts/brave-probe.py` is the read-only way to see results.
 
+Brave's **LLM Context** endpoint (`brave_news.context_text`, `CONTEXT_ENDPOINT`)
+is a separate product from news search and is used only as a *body* fallback,
+in `main._brave_context_backfill` after `fetch_bodies`. It is queried by
+headline and only a result whose URL is the same article is used, because
+another publisher's text must never become this article's body. A result
+replaces our own extraction only when it beats it by `brave_context_min_gain`,
+which is what makes it safe on every host without an allowlist: measured, it
+wins heavily where our fetch fails (AP 468 -> 4680, The Hill 335 -> 4616, El
+País 86 -> 2180) and loses where it works (NPR 18031 -> 3464). The text is
+relevance-scored chunks, so it is a long excerpt, not a verbatim article.
+`./scripts/brave-probe.py --context` compares the two per article and writes
+nothing. Off unless `brave_context_enabled`.
+
+The archive mirrors in `paywall.py` are **off by default**
+(`paywall_mirrors_enabled`): measured over a full run they rescued 1 article in
+35 attempts while costing four extra requests per failed article. The code and
+its stats stay so the number can be re-measured.
+
 Relevance has two modes, and this matters before touching scoring. With `user_interests` empty it is upstream's batch-relative newsworthiness score, with a forced spread and a listwise re-rank for clustered batches. With `user_interests` set it is an absolute per-story fit score, and both the forced spread and the listwise re-rank are deliberately disabled (`gemini._relevance_rule`, `gemini._maybe_remap_clustered_batch`) — re-enabling either would break `min_keep_score`. The keep-list and the `output/` prune live in `main.py` (`_apply_interest_filter`, `_prune_old_issues`).
 
 ## Conventions

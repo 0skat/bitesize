@@ -23,6 +23,8 @@ const BOOL_KEYS = new Set([
   "balance_sections",
   "dashboard_cookie_secure",
   "brave_enabled",
+  "paywall_mirrors_enabled",
+  "brave_context_enabled",
 ]);
 
 function isBoolSetting(key, value) {

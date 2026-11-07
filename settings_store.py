@@ -47,6 +47,11 @@ SETTINGS_DEFAULTS: dict[str, tuple[str, str, Any]] = {
         "str",
         "BiteSIze/1.0 (+https://github.com/local/bitesize)",
     ),
+    # Archive mirrors for articles the direct fetch cannot read. Measured
+    # over a full run they rescued 1 article in 35 attempts (archive.is 0/9,
+    # 1ft.io 0/9, removepaywall 0/8, archive.org 1/9) while costing four
+    # extra HTTP requests per failed article, so they are off by default.
+    "paywall_mirrors_enabled": ("feed", "bool", False),
     "min_body_chars": ("filter", "int", 180),
     "min_summary_chars": ("filter", "int", 80),
     # Free text describing what you want to read. "" disables personalisation.
@@ -92,6 +97,22 @@ SETTINGS_DEFAULTS: dict[str, tuple[str, str, Any]] = {
     # One "Section = query" per line; `site:` pins a publisher with no feed.
     "brave_queries": ("brave", "str", ""),
     "brave_count": ("brave", "int", 20),
+    # Brave's LLM Context endpoint as a *fallback* body source, for articles
+    # whose own page we could not extract. Only used when it returns more text
+    # than we already have: measured, it beats our extraction heavily where
+    # ours fails (117 -> 2161 chars) and loses badly where ours works
+    # (18031 -> 3464), so "longer wins" is what makes it safe everywhere.
+    # Costs one extra request per stub article, same $5/1k as a search.
+    "brave_context_enabled": ("brave", "bool", False),
+    # A body under this many characters is a stub worth retrying. min_body_chars
+    # (180) is far too low to tell an article from a paywall lede.
+    "brave_context_min_chars": ("brave", "int", 900),
+    # Brave must beat our own body by this many characters before it replaces
+    # it. Measured live, the marginal "wins" were Bloomberg +12 chars and Al
+    # Jazeera +11 — swapping a real extraction for noise. The wins worth
+    # having were far larger: AP 468 -> 4680, The Hill 335 -> 4616.
+    "brave_context_min_gain": ("brave", "int", 300),
+    "brave_context_tokens": ("brave", "int", 8192),
     "brave_freshness": ("brave", "str", "pd"),
     "brave_country": ("brave", "str", "us"),
     "brave_search_lang": ("brave", "str", "en"),
@@ -146,6 +167,7 @@ class Settings:
     feed_timeout: int = 15
     truncate_chars: int = 450
     user_agent: str = "BiteSIze/1.0 (+https://github.com/local/bitesize)"
+    paywall_mirrors_enabled: bool = False
     min_body_chars: int = 180
     min_summary_chars: int = 80
     user_interests: str = ""
@@ -163,6 +185,10 @@ class Settings:
     brave_mode: str = "supplement"
     brave_queries: str = ""
     brave_count: int = 20
+    brave_context_enabled: bool = False
+    brave_context_min_chars: int = 900
+    brave_context_min_gain: int = 300
+    brave_context_tokens: int = 8192
     brave_freshness: str = "pd"
     brave_country: str = "us"
     brave_search_lang: str = "en"
@@ -342,6 +368,7 @@ _ENV_TO_SETTING = {
     "BRAVE_API_KEY": "brave_api_key",
     "BRAVE_ENABLED": "brave_enabled",
     "BRAVE_MODE": "brave_mode",
+    "BRAVE_CONTEXT_ENABLED": "brave_context_enabled",
     "OUTPUT_KEEP_ISSUES": "output_keep_issues",
     "OLLAMA_HOST": "ollama_host",
     "OLLAMA_MODEL": "ollama_model",

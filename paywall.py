@@ -162,6 +162,12 @@ def fetch_with_paywall_bypass(url: str) -> tuple[str, str | None]:
     Fetch article body: direct URL first, then archive mirrors.
 
     Returns (text, source) where source is 'direct', a mirror name, or None.
+
+    The mirrors are off unless `paywall_mirrors_enabled` is set. They were
+    measured at 1 success in 35 attempts across a full run, so on a failed
+    direct fetch they bought four more requests and a few seconds of wall
+    clock for nothing. The code stays because the stats machinery is what
+    proved it; turn it back on to re-measure.
     """
     if not url.strip():
         return "", None
@@ -178,6 +184,9 @@ def fetch_with_paywall_bypass(url: str) -> tuple[str, str | None]:
         if _usable(text, min_chars):
             _record_direct(attempt=False, success=True)
             return text, "direct"
+
+    if not getattr(get_settings(), "paywall_mirrors_enabled", False):
+        return "", None
 
     for name, build_mirror in MIRRORS:
         mirror_url = build_mirror(url)

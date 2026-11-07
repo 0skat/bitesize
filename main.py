@@ -316,6 +316,75 @@ def assemble_and_deliver(
     return out_path, issue_id
 
 
+def _brave_context_backfill(articles: list[dict], settings) -> int:
+    """Second pass: ask Brave for the text of articles we could not extract.
+
+    Brave's LLM Context endpoint returns page content it has already
+    extracted, so it reaches articles whose own page refused us. It is a
+    fallback and not a replacement, because measured against our own
+    extraction it wins only where ours fails:
+
+        This Is Anfield   117 chars ours ->  2161 Brave
+        artnet            182 chars ours ->  2202 Brave
+        NPR             18031 chars ours ->  3464 Brave
+
+    Hence the rule: a result is used only when it beats what we already have
+    by `brave_context_min_gain`. That makes it a strict improvement on every
+    host, so no allowlist is needed to keep it from making an article worse,
+    and the margin stops a +12-character "win" from discarding a real
+    extraction.
+
+    Returns how many bodies it improved. Costs one request per stub, so it
+    does nothing unless `brave_context_enabled` is on and a key is present.
+    """
+    if not getattr(settings, "brave_context_enabled", False):
+        return 0
+    key = brave_news.api_key(settings)
+    if not key:
+        console.print("  [yellow]⚠  Brave context is on but no API key is set[/yellow]")
+        return 0
+
+    floor = max(1, int(getattr(settings, "brave_context_min_chars", 900)))
+    gain = max(1, int(getattr(settings, "brave_context_min_gain", 300)))
+    stubs = [
+        art for art in articles
+        if len((art.get("content") or "").strip()) < floor
+        and (art.get("url") or "").strip()
+        and (art.get("title") or "").strip()
+    ]
+    if not stubs:
+        return 0
+
+    improved = 0
+    with console.status(
+        f"  Asking Brave for {len(stubs)} article(s) we could not extract…"
+    ):
+        for art in stubs:
+            text = brave_news.context_text(
+                art["title"],
+                art["url"],
+                max_tokens=int(getattr(settings, "brave_context_tokens", 8192)),
+                country=getattr(settings, "brave_country", "us"),
+                search_lang=getattr(settings, "brave_search_lang", "en"),
+                key=key,
+            )
+            have = len((art.get("content") or "").strip())
+            # A handful of characters more is not worth discarding a real
+            # extraction for, so require a real gain, not just any gain.
+            if len(text) >= have + gain:
+                if not art.get("rss_snippet"):
+                    art["rss_snippet"] = art.get("content", "")
+                art["content"] = text
+                art["via_context"] = "brave"
+                improved += 1
+
+    console.print(
+        f"  [green]✓[/green]  Brave filled in [bold]{improved}[/bold]"
+        f" / {len(stubs)} unreadable article(s)"
+    )
+    return improved
+
+
 def fetch_bodies(articles: list[dict]) -> int:
     """Phase two: download each article's text in place. Returns how many hit.
 
@@ -362,6 +431,14 @@ def fetch_bodies(articles: list[dict]) -> int:
            if fetched < total else "")
     )
     log_summary(console)
+
+    # Articles our own fetch could not read get one more chance, from content
+    # Brave already extracted. Only ever replaces a body with a longer one.
+    try:
+        fetched += _brave_context_backfill(articles, get_settings())
+    except Exception as exc:
+        console.print(f"  [yellow]⚠  Brave context skipped: {exc}[/yellow]")
+
     return fetched
 
 

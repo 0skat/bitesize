@@ -317,11 +317,51 @@ See what comes back before wiring it into a run. The probe stores nothing and ma
 ./scripts/brave-probe.py Agriculture Soccer   # just these sections
 ./scripts/brave-probe.py --query "Liverpool transfer news"
 ./scripts/brave-probe.py --seen               # flag what a pool already offered
+./scripts/brave-probe.py --context            # test the body fallback below
 ```
 
 Results join the same pipeline as RSS, so dedupe, the age filter and the title screen all apply to them — Brave is not exempt from freshness. Any failure (no key, 401, 429, a 500, a timeout) logs a warning and returns nothing, so the run falls back to its feeds instead of aborting.
 
-**Cost.** The free tier was removed in February 2026. Every plan now carries **$5 of monthly credit**, Search is **$5 per 1,000 requests**, and a card is required even for the credit. One query per section per day is roughly 300 requests a month — about $1.50, inside the credit.
+#### Getting the article into the book, not a link out of it
+
+Brave's news endpoint returns a headline, a URL and a few snippets — measured,
+a median of **471 characters**. It never returns a body. So an article whose
+own page refuses our fetch used to reach the EPUB as that snippet collage plus
+a "read full article" link, which rather defeats the point of an offline book.
+
+Brave's **LLM Context** endpoint is a different product: it returns page
+content Brave has already extracted. BiteSIze uses it purely as a fallback,
+after its own fetch, and only when the result beats what we already have by
+`brave_context_min_gain`. That ordering matters, because measured against real
+articles it wins heavily where our fetch fails and loses where it works:
+
+| Article | our extraction | Brave LLM Context | used |
+|---|---|---|---|
+| AP News | 468 chars | **4,680** | Brave |
+| The Hill | 335 chars | **4,616** | Brave |
+| El País | 86 chars | **2,180** | Brave |
+| NPR | 18,031 chars | 3,464 | ours |
+| Bloomberg | 363 chars | 375 | ours — below the margin |
+
+| Setting | What it does |
+|---|---|
+| `brave_context_enabled` | off until you turn it on — one extra request per stub article |
+| `brave_context_min_chars` | a body under this is a stub worth retrying (900) |
+| `brave_context_min_gain` | Brave must beat ours by this much to replace it (300) |
+| `brave_context_tokens` | context budget per request, 1024–32768 (8192) |
+
+It is queried by headline, and only a result whose URL is the *same article* is
+used — another publisher's text must never become this article's body. The text
+is relevance-scored chunks rather than a continuous document, so treat it as a
+long excerpt, not a verbatim article. Publishers that serve nothing publicly
+gain nothing here: Bloomberg and the Washington Post came back with no more
+than we already had, and those stories still carry a link.
+
+> The archive mirrors that used to fill this slot are **off by default**
+> (`paywall_mirrors_enabled`). Measured over a full run they rescued 1 article
+> in 35 attempts, while costing four extra HTTP requests per failed article.
+
+**Cost.** The free tier was removed in February 2026. Every plan now carries **$5 of monthly credit**, Search is **$5 per 1,000 requests**, and a card is required even for the credit. One query per section per day is roughly 300 requests a month — about $1.50, inside the credit. The body fallback adds one request per unreadable article, around $0.75 a month on observed numbers.
 
 ### Picking the day's stories yourself
 

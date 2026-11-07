@@ -54,6 +54,75 @@ def human_age(ts: int) -> str:
     return f"{int(hours / 24)}d"
 
 
+def probe_context(settings, key, args) -> int:
+    """Compare our stored body against Brave's extracted text, per article.
+
+    Read-only: nothing is written back, so this never changes an issue. One
+    request per article, same $5/1,000 as a search.
+    """
+    import sqlite3
+
+    from settings_store import DB_PATH
+
+    if args.url:
+        targets = [(args.title or args.url, args.url, 0)]
+    else:
+        floor = settings.brave_context_min_chars
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = conn.execute(
+                "SELECT title, url, content FROM issue_articles "
+                "ORDER BY issue_id DESC LIMIT 400"
+            ).fetchall()
+        except sqlite3.Error as exc:
+            print(f"cannot read stored issues: {exc}", file=sys.stderr)
+            return 1
+        seen_urls: set[str] = set()
+        targets = []
+        for row in rows:
+            url = (row["url"] or "").strip()
+            have = len((row["content"] or "").strip())
+            if url and url not in seen_urls and have < floor:
+                seen_urls.add(url)
+                targets.append((row["title"], url, have))
+        targets = targets[:12]
+
+    if not targets:
+        print(f"No stored article has a body under "
+              f"{settings.brave_context_min_chars} chars — nothing to retry.")
+        return 0
+
+    print(f"\nLLM Context fallback, {len(targets)} article(s). Brave wins only "
+          f"when it beats ours by {settings.brave_context_min_gain}+ chars.\n")
+    print(f"  {'host':<24} {'ours':>7} {'brave':>7}  verdict")
+    print("  " + "-" * 52)
+    wins = 0
+    for title, url, have in targets:
+        text = brave_news.context_text(
+            title, url,
+            max_tokens=settings.brave_context_tokens,
+            country=settings.brave_country,
+            search_lang=settings.brave_search_lang,
+            key=key,
+        )
+        host = url.split("/")[2].removeprefix("www.") if "//" in url else url
+        if not text:
+            verdict = "no match"
+        elif len(text) >= have + settings.brave_context_min_gain:
+            verdict = "use Brave"
+            wins += 1
+        else:
+            verdict = "keep ours"
+        print(f"  {host[:24]:<24} {have:>7} {len(text):>7}  {verdict}")
+        time.sleep(1.1)   # the endpoint is rate limited per second
+
+    print(f"\n{wins}/{len(targets)} would be improved."
+          f"  approx cost: ${len(targets) * 5 / 1000:.3f}")
+    print("Nothing was written. Set brave_context_enabled to use this in a build.")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("sections", nargs="*", help="limit to these sections")
@@ -62,6 +131,10 @@ def main() -> int:
     ap.add_argument("--count", type=int, default=None)
     ap.add_argument("--seen", action="store_true",
                     help="flag results already offered in an earlier pool")
+    ap.add_argument("--context", action="store_true",
+                    help="test the LLM Context fallback against stored stubs")
+    ap.add_argument("--url", help="with --context, test one article URL")
+    ap.add_argument("--title", help="with --url, the headline to query by")
     args = ap.parse_args()
 
     load_env()
@@ -73,6 +146,9 @@ def main() -> int:
               "in the dashboard.", file=sys.stderr)
         return 1
     print(f"key: …{key[-4:]}  ({len(key)} chars)")
+
+    if args.context:
+        return probe_context(settings, key, args)
 
     count = args.count or settings.brave_count
     freshness = args.freshness or settings.brave_freshness

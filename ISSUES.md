@@ -2,6 +2,34 @@
 
 Open problems seen in the running app. There is no GitHub issue tracker yet. Close an item here when it is no longer true.
 
+## Articles arrived as a stub plus a link out of the book — improved
+
+Brave's news endpoint returns a headline, a URL and a few snippets, never a
+body: measured against the live key, a median of 471 characters and a maximum
+of 1,056. So under `brave_mode=primary` any article whose own page refused our
+fetch reached the EPUB as that snippet collage plus a "read full article" link,
+which defeats the point of an offline book. The first Brave-primary issue had 5
+of 19 articles under 600 characters.
+
+Two causes, both measured:
+
+- The archive-mirror fallback had stopped working — 1 success in 35 attempts
+  (archive.is 0/9, 1ft.io 0/9, removepaywall 0/8, archive.org 1/9). Now off by
+  default behind `paywall_mirrors_enabled`.
+- Several of the failing publishers are free to read but block an unknown
+  fetcher at their CDN, so there was no fallback that could reach them.
+
+Fixed by adding Brave's LLM Context endpoint as a body fallback
+(`brave_context_enabled`, off by default). Live on the Pi it improved 8 of 12
+stored stubs — AP 468 -> 4680, The Hill 335 -> 4616, El País 86 -> 2180 — while
+correctly declining to touch bodies we already extract well.
+
+Still open: Bloomberg (363 -> 375) and the Washington Post (470 -> 443) gain
+essentially nothing, because Brave's index holds only what those publishers
+serve publicly. Those stories still carry a link. The text Brave returns is
+relevance-scored chunks, so it is a long excerpt rather than a verbatim
+article.
+
 ## The same stories were offered every morning — fixed
 
 **Expected:** a new pool is a new set of candidates.
