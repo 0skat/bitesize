@@ -71,10 +71,31 @@ def probe_context(settings, key, args) -> int:
         conn = sqlite3.connect(DB_PATH)
         conn.row_factory = sqlite3.Row
         try:
-            rows = conn.execute(
-                "SELECT title, url, content FROM issue_articles "
-                "ORDER BY issue_id DESC LIMIT 400"
-            ).fetchall()
+            if args.issue:
+                issue_id = args.issue
+                if str(issue_id).lower() == "latest":
+                    row = conn.execute("SELECT MAX(id) FROM issues").fetchone()
+                    issue_id = row[0] if row else None
+                    if issue_id is None:
+                        print("no issues stored yet", file=sys.stderr)
+                        return 1
+                meta = conn.execute(
+                    "SELECT created_at FROM issues WHERE id = ?", (issue_id,)
+                ).fetchone()
+                if meta is None:
+                    print(f"no issue {issue_id}", file=sys.stderr)
+                    return 1
+                print(f"issue {issue_id}, built {meta['created_at']}")
+                rows = conn.execute(
+                    "SELECT title, url, content FROM issue_articles "
+                    "WHERE issue_id = ?", (issue_id,)
+                ).fetchall()
+                print(f"  {len(rows)} article(s) in it")
+            else:
+                rows = conn.execute(
+                    "SELECT title, url, content FROM issue_articles "
+                    "ORDER BY issue_id DESC LIMIT 400"
+                ).fetchall()
         except sqlite3.Error as exc:
             print(f"cannot read stored issues: {exc}", file=sys.stderr)
             return 1
@@ -86,7 +107,8 @@ def probe_context(settings, key, args) -> int:
             if url and url not in seen_urls and have < floor:
                 seen_urls.add(url)
                 targets.append((row["title"], url, have))
-        targets = targets[:12]
+        if not args.issue:
+            targets = targets[:12]
 
     if not targets:
         print(f"No stored article has a body under "
@@ -134,6 +156,8 @@ def main() -> int:
     ap.add_argument("--context", action="store_true",
                     help="test the LLM Context fallback against stored stubs")
     ap.add_argument("--url", help="with --context, test one article URL")
+    ap.add_argument("--issue", help="with --context, limit to one issue "
+                                    "(an id, or 'latest' for today's build)")
     ap.add_argument("--title", help="with --url, the headline to query by")
     args = ap.parse_args()
 
