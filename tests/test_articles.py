@@ -1,0 +1,295 @@
+"""Opening a story: fetch its page once, keep it, and say what it is."""
+
+import gzip
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+import articles
+import auth
+import dashboard
+import feed
+import paywall
+import pool as pool_store
+from settings_store import _get_connection
+
+LONG = "A full paragraph of the article. " * 40
+AUTH = {"Authorization": "Bearer test-token"}
+
+
+@pytest.fixture
+def story(isolated_store):
+    pid = pool_store.record_pool([{
+        "title": "Story", "url": "https://news.test/a", "source": "News",
+        "category": "Tech", "content": "What the feed said.",
+    }])
+    return pool_store.load_pool(pid)["articles"][0]["id"]
+
+
+@pytest.fixture
+def page(monkeypatch):
+    """Replace the network. `page.text` is what every fetch finds."""
+    class Page:
+        text, calls = LONG, 0
+
+    def fetch(url, **kw):
+        Page.calls += 1
+        return Page.text, "direct" if Page.text else None
+
+    monkeypatch.setattr(paywall, "fetch_best", fetch)
+    return Page
+
+
+@pytest.fixture
+def client(isolated_store, tmp_path, monkeypatch):
+    monkeypatch.setattr(dashboard, "DASHBOARD_TOKEN", "test-token")
+    monkeypatch.setattr(auth, "AUTH_FILE", tmp_path / "auth.json")
+    monkeypatch.setattr(auth, "SECRET_FILE", tmp_path / "secret")
+    return dashboard.app.test_client()
+
+
+def _age(days):
+    with _get_connection() as conn:
+        conn.execute(
+            "UPDATE article_texts SET fetched_at = strftime('%Y-%m-%dT%H:%M:%S',"
+            " 'now', ?)", (f"-{days} days",))
+
+
+# ── Status ──────────────────────────────────────────────────────────────────
+
+
+def test_full_article_is_fetched_once_then_served_from_the_database(story, page):
+    first = articles.open_article(story)
+    assert (first["status"], first["content"], first["fetched_via"]) == (
+        "full", LONG, "direct")
+    again = articles.open_article(story, retry=True)
+    assert again["content"] == LONG
+    assert page.calls == 1
+
+
+def test_blocked_page_shows_the_snippet_as_a_preview(story, page):
+    page.text = ""
+    got = articles.open_article(story)
+    assert (got["status"], got["content"], got["fetched_via"]) == (
+        "preview", "What the feed said.", "snippet")
+
+
+def test_a_teaser_is_a_preview_even_past_min_body_chars(story, page):
+    page.text = "Subscribe to keep reading this. " * 10
+    assert 180 < len(page.text) < articles.FULL_MIN_CHARS
+    got = articles.open_article(story)
+    assert (got["status"], got["content"]) == ("preview", page.text)
+
+
+def test_nothing_at_all_is_failed(isolated_store, page):
+    page.text = ""
+    pid = pool_store.record_pool([{"title": "x", "url": "https://news.test/x"}])
+    got = articles.open_article(pool_store.load_pool(pid)["articles"][0]["id"])
+    assert (got["status"], got["content"]) == ("failed", "")
+
+
+@pytest.mark.parametrize("url", ["", "file:///etc/passwd", "javascript:alert(1)"])
+def test_only_web_urls_are_fetched(isolated_store, page, url):
+    pid = pool_store.record_pool([{"title": "x", "url": url, "content": "s"}])
+    got = articles.open_article(pool_store.load_pool(pid)["articles"][0]["id"])
+    assert got["status"] == "preview"
+    assert page.calls == 0
+
+
+def test_failure_is_remembered_until_a_retry(story, page):
+    page.text = ""
+    articles.open_article(story)
+    page.text = LONG
+    assert articles.open_article(story)["status"] == "preview"
+    assert page.calls == 1
+    assert articles.open_article(story, retry=True)["status"] == "full"
+
+
+# ── Concurrency and time ────────────────────────────────────────────────────
+
+
+def test_simultaneous_opens_share_one_fetch(story, monkeypatch):
+    release, calls = threading.Event(), []
+
+    def slow(url, **kw):
+        calls.append(url)
+        release.wait(5)
+        return LONG, "direct"
+
+    monkeypatch.setattr(paywall, "fetch_best", slow)
+    got = []
+    taps = [
+        threading.Thread(target=lambda: got.append(articles.open_article(story)))
+        for _ in range(4)
+    ]
+    for t in taps:
+        t.start()
+    time.sleep(0.2)
+    release.set()
+    for t in taps:
+        t.join(5)
+    assert [g["status"] for g in got] == ["full"] * 4
+    assert len(calls) == 1
+
+
+def test_gives_up_at_the_limit_but_keeps_a_late_result(story, monkeypatch):
+    monkeypatch.setattr(
+        articles, "get_settings",
+        lambda: type("S", (), {"article_open_timeout": 1})())
+    release = threading.Event()
+
+    def hang(url, **kw):
+        release.wait(5)
+        return LONG, "direct"
+
+    monkeypatch.setattr(paywall, "fetch_best", hang)
+    start = time.monotonic()
+    got = articles.open_article(story)
+    assert time.monotonic() - start < 2
+    assert (got["status"], got["timed_out"]) == ("preview", True)
+
+    fetch = articles._in_flight["https://news.test/a"]
+    release.set()
+    fetch.result(5)
+    assert articles.open_article(story)["status"] == "full"
+
+
+def test_a_crashed_fetch_does_not_block_later_opens(story, monkeypatch):
+    def boom(url, **kw):
+        raise RuntimeError("bad page")
+
+    monkeypatch.setattr(paywall, "fetch_best", boom)
+    assert articles.open_article(story)["status"] == "preview"
+    monkeypatch.setattr(paywall, "fetch_best", lambda url, **kw: (LONG, "direct"))
+    assert articles.open_article(story)["status"] == "full"
+
+
+@pytest.fixture
+def trickle():
+    """A server that sends a byte at a time, forever inside the read timeout."""
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            try:
+                for _ in range(100):
+                    self.wfile.write(b"x")
+                    self.wfile.flush()
+                    time.sleep(0.1)
+            except OSError:
+                pass
+
+        def log_message(self, *a):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/"
+    server.shutdown()
+
+
+def test_trickling_server_cannot_outlast_the_deadline(trickle, monkeypatch):
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    start = time.monotonic()
+    assert feed._download_within(trickle, 0.5) is None
+    assert time.monotonic() - start < 3
+
+
+@pytest.mark.parametrize("encoding", ["", "gzip"])
+def test_bounded_download_returns_the_whole_page(monkeypatch, encoding):
+    """Chunked and compressed, in pieces too small to decode on their own."""
+    page = b"<p>" + b"article text " * 20000 + b"</p>"
+    body = gzip.compress(page) if encoding else page
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Transfer-Encoding", "chunked")
+            if encoding:
+                self.send_header("Content-Encoding", encoding)
+            self.end_headers()
+            step = 7 if encoding else 9000
+            for i in range(0, len(body), step):
+                part = body[i:i + step]
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(part), part))
+            self.wfile.write(b"0\r\n\r\n")
+
+        def log_message(self, *a):
+            pass
+
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        assert feed._download_within(url, 10) == page
+    finally:
+        server.shutdown()
+
+
+def test_no_mirror_is_tried_after_the_deadline(monkeypatch):
+    tried = []
+
+    def slow(url, seconds):
+        tried.append(url)
+        time.sleep(0.2)
+
+    monkeypatch.setattr(feed, "_download_within", slow)
+    paywall.fetch_best("https://news.test/a", deadline=time.monotonic() + 0.1)
+    assert tried == ["https://news.test/a"]
+
+
+def test_best_short_text_survives_when_no_source_is_long_enough(monkeypatch):
+    pages = {"https://news.test/a": b"teaser text", "https://1ft.io/https://news.test/a": b"hm"}
+    monkeypatch.setattr(feed, "_download_url", lambda url, quiet=False: pages.get(url))
+    monkeypatch.setattr(paywall, "_extract_text", lambda raw: raw.decode())
+    assert paywall.fetch_best("https://news.test/a", min_chars=600) == (
+        "teaser text", "direct")
+    assert paywall.fetch_with_paywall_bypass("https://news.test/a") == ("", None)
+
+
+# ── Pruning ─────────────────────────────────────────────────────────────────
+
+
+def test_prune_drops_old_text_but_not_a_kept_story(story, page):
+    articles.open_article(story)
+    _age(40)
+    pool_store.set_picks([story], "keep")
+    assert articles.prune_texts(30) == 0
+    pool_store.set_picks([story], "skip")
+    assert articles.prune_texts(0) == 0
+    assert articles.prune_texts(30) == 1
+    assert articles.get_text("https://news.test/a") is None
+
+
+def test_text_survives_its_pool_being_pruned(story, page):
+    articles.open_article(story)
+    pool_store.record_pool([])
+    pool_store.prune_pools(1)
+    assert articles.get_text("https://news.test/a")["status"] == "full"
+
+
+# ── API ─────────────────────────────────────────────────────────────────────
+
+
+def test_open_endpoint(client, story, page):
+    path = f"/api/pools/articles/{story}/open"
+    r = client.post(path, json={"url": "https://evil.test/"}, headers=AUTH)
+    assert r.status_code == 200
+    assert (r.get_json()["status"], r.get_json()["url"]) == ("full", "https://news.test/a")
+    assert client.post(path, headers=AUTH).status_code == 200
+    assert client.post("/api/pools/articles/999/open", headers=AUTH).status_code == 404
+
+
+@pytest.mark.parametrize("password", [False, True])
+def test_open_needs_credentials_in_both_auth_modes(client, story, page, password):
+    if password:
+        auth.set_password("correct horse battery")
+    path = f"/api/pools/articles/{story}/open"
+    assert client.post(path).status_code == 401
+    assert page.calls == 0
+    assert client.post(path, headers=AUTH).status_code == 200

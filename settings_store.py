@@ -42,6 +42,11 @@ SETTINGS_DEFAULTS: dict[str, tuple[str, str, Any]] = {
     "max_articles_per_feed": ("feed", "int", 10),
     "feed_timeout": ("feed", "int", 15),
     "truncate_chars": ("feed", "int", 450),
+    # Longest a tap on a story waits for its page, mirrors included (seconds).
+    "article_open_timeout": ("feed", "int", 20),
+    # Days to keep downloaded article text. Kept stories are never dropped.
+    # 0 keeps everything.
+    "article_keep_days": ("feed", "int", 30),
     "user_agent": (
         "feed",
         "str",
@@ -145,6 +150,8 @@ class Settings:
     max_articles_per_feed: int = 10
     feed_timeout: int = 15
     truncate_chars: int = 450
+    article_open_timeout: int = 20
+    article_keep_days: int = 30
     user_agent: str = "BiteSIze/1.0 (+https://github.com/local/bitesize)"
     min_body_chars: int = 180
     min_summary_chars: int = 80

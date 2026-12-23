@@ -187,6 +187,18 @@ def load_pool(pool_id: int) -> dict[str, Any] | None:
     }
 
 
+def get_article(article_id: int) -> dict[str, Any] | None:
+    """One pool story by id, with its whole snippet rather than a card's worth."""
+    init_db()
+    with _get_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM pool_articles WHERE id = ?", (int(article_id),)
+        ).fetchone()
+    if row is None:
+        return None
+    return {**_row_to_card(row), "snippet": row["rss_snippet"]}
+
+
 def set_picks(article_ids: list[int], pick: str) -> int:
     """Mark cards keep / skip / undecided. Returns rows changed."""
     if pick not in _PICKS:
