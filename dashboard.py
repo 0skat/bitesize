@@ -11,6 +11,7 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request, send_from_directory, session
 
+import articles as article_store
 import auth
 import issues as issue_store
 import netbind
@@ -362,6 +363,21 @@ def put_pool_picks_api(pool_id: int):
     if pool is None:
         return jsonify({"error": f"No pool {pool_id}"}), 404
     return jsonify({"changed": changed, "pool": pool})
+
+
+@app.post("/api/pools/articles/<int:article_id>/open")
+def post_pool_article_open_api(article_id: int):
+    """Full text of one story: stored if we have it, else fetched and stored.
+
+    POST because it can fetch and write. The URL comes from the stored row,
+    never from the request, so this cannot be used to fetch arbitrary pages.
+    """
+    data = request.get_json(silent=True)
+    retry = isinstance(data, dict) and data.get("retry") is True
+    article = article_store.open_article(article_id, retry=retry)
+    if article is None:
+        return jsonify({"error": f"No article {article_id}"}), 404
+    return jsonify(article)
 
 
 @app.post("/api/pools/refresh")

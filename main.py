@@ -40,6 +40,7 @@ from magazine_layers import article_rank_sort_key
 from epub import generate_epub
 from books import copy_to_icloud_books
 import issues
+import articles as article_store
 import pool as pool_store
 import seen
 import brave_news
@@ -485,6 +486,7 @@ def run_pool(selected: dict, settings) -> int | None:
 
     pool_id = pool_store.record_pool(candidates)
     pool_store.prune_pools(settings.output_keep_issues)
+    article_store.prune_texts(settings.article_keep_days)
     # Remember what was offered, not what was fetched: a headline the screen
     # dropped was never shown to anyone and may come back tomorrow.
     if settings.seen_memory_days > 0:

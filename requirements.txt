@@ -10,6 +10,8 @@ ebooklib>=0.18
 rich>=13.0
 trafilatura>=1.6
 requests>=2.31
+# feed._download_within needs HTTPResponse.read1, which 1.26 does not have.
+urllib3>=2.2
 certifi>=2024.0
 google-auth-oauthlib>=1.0
 google-auth-httplib2>=0.2
