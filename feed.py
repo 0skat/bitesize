@@ -1,7 +1,9 @@
+import calendar
 import html
 import re
 import time
 from datetime import datetime
+from urllib.parse import urljoin
 
 import certifi
 import feedparser
@@ -223,6 +225,58 @@ def fetch_article_content(url: str) -> str:
     return text
 
 
+def _entry_timestamp(entry) -> int:
+    """Seconds since the epoch, or 0 when the feed gives no date.
+
+    feedparser hands back a UTC tuple. Reading it as local time, as this once
+    did, shifts every story's age by the machine's UTC offset.
+    """
+    parsed = entry.get("published_parsed") or entry.get("updated_parsed")
+    try:
+        return max(0, calendar.timegm(parsed)) if parsed else 0
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _pixels(value) -> int:
+    match = re.match(r"\s*(\d+)", str(value or ""))
+    return int(match.group(1)) if match else 0
+
+
+def _entry_image(entry, raw_html: str, link: str) -> str:
+    """The best picture an entry offers, or "".
+
+    Publishers' own media tags first, then an image enclosure, then the first
+    real `<img>` in the body. Nothing is downloaded to find one.
+    """
+    def is_image(item) -> bool:
+        kind = item.get("type") or ""
+        return item.get("medium") == "image" or kind.startswith("image/") or (
+            not kind and not item.get("medium")
+        )
+
+    media = [m for m in entry.get("media_content") or [] if is_image(m)]
+    media.sort(key=lambda m: _pixels(m.get("width")), reverse=True)
+    found = [m.get("url") for m in media]
+    found += [t.get("url") for t in entry.get("media_thumbnail") or []]
+    found += [
+        e.get("href") for e in entry.get("enclosures") or []
+        if (e.get("type") or "").startswith("image/")
+    ]
+    if raw_html and "<img" in raw_html.lower():
+        for img in BeautifulSoup(raw_html, "lxml").find_all("img"):
+            # Feeds carry one-pixel images that only count opens.
+            if 0 < _pixels(img.get("width")) < 50 or 0 < _pixels(img.get("height")) < 50:
+                continue
+            found.append(img.get("src"))
+
+    for url in found:
+        url = urljoin(link or "", (url or "").strip()) if url else ""
+        if url.lower().startswith(("http://", "https://")):
+            return url
+    return ""
+
+
 def fetch_feed(
     source_name: str,
     url: str,
@@ -253,12 +307,11 @@ def fetch_feed(
             link    = entry.get("link", "")
             content_clean = clean_html(content)
 
-            published = ""
-            published_ts = 0
-            if getattr(entry, "published_parsed", None):
-                dt = datetime(*entry.published_parsed[:6])
-                published = dt.strftime("%H:%M")
-                published_ts = int(dt.timestamp())
+            published_ts = _entry_timestamp(entry)
+            published = (
+                datetime.fromtimestamp(published_ts).strftime("%H:%M")
+                if published_ts else ""
+            )
 
             if title:
                 articles.append({
@@ -270,6 +323,8 @@ def fetch_feed(
                     "url":       link,
                     "published": published,
                     "published_ts": published_ts,
+                    "image_url": _entry_image(entry, content, link),
+                    "via":       "rss",
                     "summary":   "",
                 })
         return articles

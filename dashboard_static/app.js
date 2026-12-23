@@ -789,6 +789,20 @@ function renderPool() {
   renderPoolList();
 }
 
+// How long ago, while that is the useful answer, then the date. Pools from
+// before dates were stored only have a time of day.
+function publishedLabel(story) {
+  if (!story.published_ts) return story.published || "";
+  const minutes = Math.floor((Date.now() / 1000 - story.published_ts) / 60);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h ago`;
+  if (minutes < 7 * 24 * 60) return `${Math.floor(minutes / (24 * 60))}d ago`;
+  return new Date(story.published_ts * 1000).toLocaleDateString(undefined, {
+    year: "numeric", month: "short", day: "numeric",
+  });
+}
+
 // A headline that opens the reader. A real button, so it works from a keyboard.
 function storyButton(card) {
   const b = document.createElement("button");
@@ -816,8 +830,8 @@ function renderPoolCard() {
   el.innerHTML = "";
   const top = document.createElement("div");
   top.className = "card-top";
-  top.textContent = `${card.section} · ${card.source}` +
-    (card.published ? ` · ${card.published}` : "");
+  top.textContent =
+    [card.section, card.source, publishedLabel(card)].filter(Boolean).join(" · ");
 
   const score = document.createElement("span");
   score.className = "card-score";
@@ -879,7 +893,7 @@ function renderPoolList() {
       t.appendChild(storyButton(a));
       const m = document.createElement("div");
       m.className = "art-meta";
-      m.textContent = a.source;
+      m.textContent = [a.source, publishedLabel(a)].filter(Boolean).join(" · ");
       main.append(t, m);
 
       row.append(btn, score, main);

@@ -48,7 +48,7 @@ function readerNote(message, { retry = false, busy = false } = {}) {
 
 function renderReaderHead(story) {
   $("#reader-meta").textContent =
-    [story.section, story.source, story.published].filter(Boolean).join(" · ");
+    [story.section, story.source, publishedLabel(story)].filter(Boolean).join(" · ");
   $("#reader-title").textContent = story.title;
   const link = $("#reader-original");
   const url = webUrl(story.url);
@@ -95,8 +95,8 @@ function showStory(story) {
 }
 
 function openReader(card) {
-  const { id, title, url, source, section, published, snippet } = card;
-  const story = { id, title, url, source, section, published, snippet };
+  const { id, title, url, source, section, published, published_ts, snippet } = card;
+  const story = { id, title, url, source, section, published, published_ts, snippet };
   history.pushState({ story }, "");
   showStory(story);
 }

@@ -159,6 +159,7 @@ def open_article(article_id: int, *, retry: bool = False) -> dict[str, Any] | No
         "source": story["source"],
         "section": story["section"],
         "published": story["published"],
+        "published_ts": story["published_ts"],
         "status": status,
         "content": content,
         "fetched_via": via,
