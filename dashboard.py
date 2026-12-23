@@ -17,6 +17,7 @@ import issues as issue_store
 import netbind
 import pool as pool_store
 import settings_store as store
+import stories as story_store
 from config import BASE_DIR, load_env, reload_settings
 from kindle import send_test_email
 from preview import build_source_preview
@@ -328,6 +329,37 @@ def delete_issue_api(issue_id: int):
     return jsonify({"ok": True})
 
 
+@app.get("/api/feed")
+def get_feed_api():
+    """Stories from every stored pool, a page at a time."""
+    limit = request.args.get("limit", default=30, type=int) or 30
+    try:
+        return jsonify(
+            story_store.load_feed(
+                view=request.args.get("view") or "all",
+                section=request.args.get("section") or "",
+                cursor=request.args.get("cursor") or "",
+                limit=max(1, min(limit, 100)),
+            )
+        )
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.put("/api/feed/<int:article_id>")
+def put_feed_story_api(article_id: int):
+    """Save, hide or reset one story."""
+    data = request.get_json(silent=True)
+    pick = data.get("pick") if isinstance(data, dict) else None
+    try:
+        found = story_store.set_state(article_id, str(pick))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    if not found:
+        return jsonify({"error": f"No article {article_id}"}), 404
+    return jsonify({"ok": True, "id": article_id, "pick": pick})
+
+
 @app.get("/api/pools")
 def get_pools_api():
     limit = request.args.get("limit", default=20, type=int)
@@ -377,6 +409,7 @@ def post_pool_article_open_api(article_id: int):
     article = article_store.open_article(article_id, retry=retry)
     if article is None:
         return jsonify({"error": f"No article {article_id}"}), 404
+    story_store.mark_read(article_id)
     return jsonify(article)
 
 

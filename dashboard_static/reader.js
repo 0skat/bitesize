@@ -79,6 +79,7 @@ async function loadStory(story, retry = false) {
     if (request !== readerRequest) return;
     renderReaderBody(article.content, article.title);
     readerNote(readerMessage(article), { retry: article.status !== "full" });
+    storyWasRead(story.id);
   } catch (e) {
     if (request !== readerRequest) return;
     renderReaderBody(story.snippet, story.title);
@@ -89,6 +90,8 @@ async function loadStory(story, retry = false) {
 function showStory(story) {
   renderReaderHead(story);
   $("#reader-retry").onclick = () => loadStory(story, true);
+  showSaved($("#reader-save"), feedStory(story.id)?.pick === "keep");
+  $("#reader-save").onclick = () => toggleSaved(story.id);
   if (!reader.open) reader.showModal();
   reader.scrollTop = 0;
   loadStory(story);

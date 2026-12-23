@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>BiteSIze Settings</title>
+  <title>BiteSIze</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -34,16 +34,44 @@
   </header>
 
   <nav class="tabs">
-    <button class="tab active" data-tab="settings">Settings</button>
+    <button class="tab active" data-tab="feed">Feed</button>
+    <button class="tab" data-tab="settings">Settings</button>
     <button class="tab" data-tab="sources">Sources</button>
-    <button class="tab" data-tab="pool">Pool</button>
     <button class="tab" data-tab="issue">Issue</button>
     <button class="tab" data-tab="preview">Preview</button>
     <button class="tab" data-tab="kindle">Kindle</button>
   </nav>
 
   <main>
-    <section id="panel-settings" class="panel active">
+    <section id="panel-feed" class="panel active">
+      <div class="feed-bar">
+        <div id="feed-views" class="feed-views" role="group" aria-label="Show">
+          <button type="button" data-view="all" aria-pressed="true">All</button>
+          <button type="button" data-view="unread" aria-pressed="false">Unread</button>
+          <button type="button" data-view="saved" aria-pressed="false">Saved</button>
+          <button type="button" data-view="hidden" aria-pressed="false">Hidden</button>
+        </div>
+        <select id="feed-section" aria-label="Section"></select>
+        <button id="feed-refresh" type="button">Get new stories</button>
+      </div>
+      <p class="feed-hint">J / K next and previous · Enter read · → save · ← hide · Z undo</p>
+      <p id="feed-status" class="status" role="status"></p>
+      <details id="book">
+        <summary>Make a book from saved stories</summary>
+        <div class="toolbar">
+          <select id="book-pool" aria-label="Day"></select>
+          <button id="book-build" type="button" class="primary">Build book</button>
+        </div>
+      </details>
+      <div id="feed-list"></div>
+      <button id="feed-more" type="button" hidden>Load more</button>
+      <div id="feed-toast" class="toast" role="status" hidden>
+        <span id="feed-toast-text"></span>
+        <button id="feed-undo" type="button">Undo</button>
+      </div>
+    </section>
+
+    <section id="panel-settings" class="panel">
       <div id="settings-groups"></div>
       <button id="save-settings" class="primary">Save settings</button>
       <p id="settings-status" class="status"></p>
@@ -56,32 +84,6 @@
       </div>
       <div id="sources-list"></div>
       <p id="sources-status" class="status"></p>
-    </section>
-
-    <section id="panel-pool" class="panel">
-      <p class="preview-intro">Screened headlines waiting for a decision. Keep what you want to read; only your keepers get fetched and summarised, so picking fewer costs less. Nothing is published until you build.</p>
-      <div class="toolbar">
-        <select id="pool-picker"></select>
-        <button id="pool-refresh">New pool</button>
-        <button id="pool-build" class="primary">Build issue</button>
-      </div>
-      <p id="pool-tally" class="issue-meta"></p>
-      <p id="pool-status" class="status"></p>
-
-      <div id="pool-stack" class="stack">
-        <div id="pool-card" class="swipe-card"></div>
-        <div class="stack-actions">
-          <button id="pool-skip" class="skip-btn">✕ Skip</button>
-          <button id="pool-undo">Undo</button>
-          <button id="pool-keep" class="keep-btn">Keep ✓</button>
-        </div>
-        <p class="stack-hint">Tap to read · swipe or drag · ← skip · → keep · Z undo</p>
-      </div>
-
-      <details id="pool-browse">
-        <summary>Everything else in this pool</summary>
-        <div id="pool-list"></div>
-      </details>
     </section>
 
     <section id="panel-issue" class="panel">
@@ -125,7 +127,10 @@
   <dialog id="reader" class="reader" aria-labelledby="reader-title">
     <div class="reader-bar">
       <button id="reader-close" type="button">← Back</button>
-      <a id="reader-original" target="_blank" rel="noreferrer noopener">Open original ↗</a>
+      <div class="reader-actions">
+        <a id="reader-original" target="_blank" rel="noreferrer noopener">Open original ↗</a>
+        <button id="reader-save" type="button" class="save-btn">Save</button>
+      </div>
     </div>
     <article class="reader-page">
       <p id="reader-meta" class="reader-meta"></p>
@@ -140,5 +145,6 @@
 
   <script src="/app.js"></script>
   <script src="/reader.js"></script>
+  <script src="/feed.js"></script>
 </body>
 </html>
