@@ -29,6 +29,16 @@ SKIP = -1
 _PICKS = {"keep": KEEP, "skip": SKIP, "undecided": UNDECIDED}
 
 
+def pick_name(value: int) -> str:
+    return "keep" if value == KEEP else "skip" if value == SKIP else "undecided"
+
+
+def pick_value(name: str) -> int:
+    if name not in _PICKS:
+        raise ValueError(f"pick must be one of {sorted(_PICKS)}, got {name!r}")
+    return _PICKS[name]
+
+
 def init_db() -> None:
     """Create the pool tables. Safe to call repeatedly."""
     with _get_connection() as conn:
@@ -133,6 +143,17 @@ def record_pool(candidates: list[dict]) -> int:
                 for position, art in enumerate(candidates)
             ],
         )
+        # Hidden means hidden: a story still in its feed tomorrow must not come
+        # back, not even once the pool it was hidden in has been pruned.
+        conn.execute(
+            """
+            UPDATE pool_articles SET pick = ?
+            WHERE pool_id = ? AND TRIM(url) != '' AND TRIM(url) IN (
+                SELECT TRIM(url) FROM pool_articles WHERE pick = ? AND pool_id != ?
+            )
+            """,
+            (SKIP, pool_id, SKIP, pool_id),
+        )
     return pool_id
 
 
@@ -187,8 +208,7 @@ def _clip(text: str, limit: int = 400) -> str:
     return text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
 
 
-def _row_to_card(row: sqlite3.Row) -> dict[str, Any]:
-    pick = row["pick"]
+def row_to_card(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": row["id"],
         "section": row["section"],
@@ -201,7 +221,7 @@ def _row_to_card(row: sqlite3.Row) -> dict[str, Any]:
         "image_url": row["image_url"],
         "snippet": _clip(row["rss_snippet"]),
         "prefilter_score": row["prefilter_score"],
-        "pick": "keep" if pick == KEEP else "skip" if pick == SKIP else "undecided",
+        "pick": pick_name(row["pick"]),
     }
 
 
@@ -221,7 +241,7 @@ def load_pool(pool_id: int) -> dict[str, Any] | None:
             (int(pool_id),),
         ).fetchall()
 
-    cards = [_row_to_card(r) for r in rows]
+    cards = [row_to_card(r) for r in rows]
     return {
         "id": pool["id"],
         "created_at": pool["created_at"],
@@ -245,15 +265,14 @@ def get_article(article_id: int) -> dict[str, Any] | None:
     if row is None:
         return None
     return {
-        **_row_to_card(row),
+        **row_to_card(row),
         "snippet": "\n".join([row["rss_snippet"], *json.loads(row["extra_snippets"])]).strip(),
     }
 
 
 def set_picks(article_ids: list[int], pick: str) -> int:
     """Mark cards keep / skip / undecided. Returns rows changed."""
-    if pick not in _PICKS:
-        raise ValueError(f"pick must be one of {sorted(_PICKS)}, got {pick!r}")
+    value = pick_value(pick)
     if not article_ids:
         return 0
     init_db()
@@ -261,7 +280,7 @@ def set_picks(article_ids: list[int], pick: str) -> int:
     with _get_connection() as conn:
         cur = conn.execute(
             f"UPDATE pool_articles SET pick = ? WHERE id IN ({marks})",
-            [_PICKS[pick], *(int(i) for i in article_ids)],
+            [value, *(int(i) for i in article_ids)],
         )
         return cur.rowcount
 
@@ -323,21 +342,23 @@ def delete_pool(pool_id: int) -> bool:
 
 
 def prune_pools(keep: int) -> int:
-    """Keep only the newest `keep` pools. 0 keeps everything."""
+    """Drop all but the newest `keep` pools. 0 keeps everything.
+
+    A saved story outlives its pool: the rest of the pool goes, and the pool
+    itself goes once nothing in it is saved. Returns how many pools went.
+    """
     if keep <= 0:
         return 0
     init_db()
     with _get_connection() as conn:
-        stale = [
-            r["id"]
-            for r in conn.execute(
-                "SELECT id FROM pools ORDER BY id DESC LIMIT -1 OFFSET ?",
-                (int(keep),),
-            ).fetchall()
-        ]
-        if not stale:
-            return 0
-        marks = ",".join("?" for _ in stale)
-        conn.execute(f"DELETE FROM pool_articles WHERE pool_id IN ({marks})", stale)
-        conn.execute(f"DELETE FROM pools WHERE id IN ({marks})", stale)
-    return len(stale)
+        stale = "SELECT id FROM pools ORDER BY id DESC LIMIT -1 OFFSET ?"
+        conn.execute(
+            f"DELETE FROM pool_articles WHERE pick != ? AND pool_id IN ({stale})",
+            (KEEP, int(keep)),
+        )
+        cur = conn.execute(
+            f"DELETE FROM pools WHERE id IN ({stale}) "
+            "AND id NOT IN (SELECT pool_id FROM pool_articles)",
+            (int(keep),),
+        )
+        return cur.rowcount

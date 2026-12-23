@@ -32,7 +32,7 @@ Upstream is an unattended Mac pipeline that publishes whatever it ranks highest.
 | --- | --- | --- |
 | **Relevance** | general newsworthiness, scored relative to each batch of 20 | [absolute fit to interests you describe in prose](#reading-what-you-actually-care-about), with a keep threshold, a per-issue cap and per-section floors |
 | **The run** | one pass: screen → fetch → summarize → publish | [two passes](#picking-the-days-stories-yourself) — a morning **pool** of headlines, then a build of only what you kept, so nothing is fetched or summarized until you pick |
-| **Picking** | — | swipe the pool on a phone or tablet; an **Issue** tab [prunes a published book and rebuilds it](#reviewing-what-a-run-picked) with no AI calls |
+| **Picking** | — | read a feed on a phone or tablet and save what you like; an **Issue** tab [prunes a published book and rebuilds it](#reviewing-what-a-run-picked) with no AI calls |
 | **Access** | loopback, bearer token for writes | [password auth](#reaching-the-dashboard-from-a-tablet) that closes reads too, published over Tailscale with HTTPS |
 | **Host** | macOS, LaunchAgent at 07:45 | macOS **or** [an always-on Linux box](#running-on-a-raspberry-pi-linux), with systemd units and a deploy script that tests on the target and rolls back |
 | **Delivery** | Kindle email, iCloud Books | same, plus **Download EPUB** from the dashboard, because iCloud Books is macOS-only |
@@ -53,7 +53,7 @@ Everything above is covered by the test suite, which the deploy script runs **on
 - **Paywall mirrors** when the first fetch is thin (archive.org is the one that sometimes helps).
 - **Personal relevance** — describe your interests in prose and stories are scored on fit to you, with a keep threshold and a per-issue cap.
 - **en / es / pt-BR**, with summaries optionally left in each article's own language.
-- **Pick before you pay** — a pool of screened headlines you swipe through; only what you keep gets fetched and summarized.
+- **Pick before you pay** — a feed of screened stories you read in the app; only what you save is summarized into a book.
 - **Reachable from a tablet** — password auth and a Tailscale tunnel, with the app still bound to loopback.
 - **Runs on a Pi** — systemd units, a persistent 07:45 timer, and a deploy that tests on the Pi and rolls back on failure.
 
@@ -376,13 +376,14 @@ So a run splits in two.
 
 `pool` downloads no articles and writes no book. `build` only touches what you picked. On a 47-feed setup that measured **2 calls / $0.05** for the pool and **1 call / $0.02** for a six-article build — against $0.157 for the fully automatic run.
 
-The **Pool** tab is the picking interface. One card at a time, showing section, source, screen score, headline and the feed's preview text:
+The **Feed** tab is where you read. It shows every stored pool as one list, newest day first, with each story once:
 
-- **Tap** the card or a headline to read the full article in the app. If the site will not give it up you get the preview, labelled as one, with a link to the original.
-- **Swipe or drag** the card — right keeps, left skips. Works with a mouse, a trackpad or a finger.
-- **← / → / Z** on a keyboard: skip, keep, undo.
-- *Everything else in this pool* expands the full list, grouped by section, so you can see what you passed on and pull something back at any point before building.
-- **Build issue** summarises your keepers and publishes. **New pool** re-screens from scratch.
+- **Tap** a story to read the full article in the app. If the site will not give it up you get the preview, labelled as one, with a link to the original.
+- **Save** keeps a story, even after its pool is pruned. **Hide** takes it out of the feed for good, including when a feed offers it again. Either can be undone.
+- **All / Unread / Saved / Hidden** and the section list narrow what you see. Stories you have opened are dimmed.
+- **On a keyboard:** J / K next and previous, Enter to read, → save, ← hide, Z undo.
+- **Get new stories** fetches and screens now instead of waiting for the morning run.
+- **Make a book from saved stories** summarises one day's saved stories and publishes them. Optional: nothing else depends on it.
 
 Because you have already curated, a pooled build does **not** apply `min_keep_score` or `max_articles_per_issue` — your picks are the issue. Sections are still ordered by score, and the result is recorded in the Issue tab like any other.
 
@@ -555,7 +556,7 @@ Dashboard: `./run.sh dashboard` → http://127.0.0.1:8765 locally, or the `https
 | --- | --- |
 | Settings | AI, language, delivery, integrations |
 | Sources | Categories and feeds |
-| Pool | Read and swipe screened headlines; build an issue from your picks |
+| Feed | Read stories from recent days, save or hide them, build a book from the saved ones |
 | Issue | What the last runs picked; drop stories and rebuild |
 | Preview | Live headlines (five at first, then show more) |
 | Kindle | Delivery status |

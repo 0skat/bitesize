@@ -577,7 +577,7 @@ def run_pool(selected: dict, settings) -> int | None:
     for section, count in by_section.most_common():
         console.print(f"   [dim]{section}: {count}[/dim]")
     console.print(
-        "\n   [dim]Pick them in the dashboard's Pool tab, then build.[/dim]\n"
+        "\n   [dim]Read and save them in the dashboard's Feed tab.[/dim]\n"
     )
     return pool_id
 
@@ -611,7 +611,7 @@ def run_build(
         console.print(
             f"[yellow]Pool #{pool_id} has no kept articles "
             f"({total} candidates waiting).[/yellow]\n"
-            "   [dim]Pick some in the dashboard's Pool tab, then build again.[/dim]"
+            "   [dim]Save some in the dashboard's Feed tab, then build again.[/dim]"
         )
         return None
 
