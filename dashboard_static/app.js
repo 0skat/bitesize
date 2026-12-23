@@ -787,6 +787,16 @@ function renderPool() {
   renderPoolList();
 }
 
+// A headline that opens the reader. A real button, so it works from a keyboard.
+function storyButton(card) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "story-link";
+  b.textContent = card.title;
+  b.onclick = () => openReader(card);
+  return b;
+}
+
 function renderPoolCard() {
   const el = $("#pool-card");
   el.style.transform = "";
@@ -815,16 +825,7 @@ function renderPoolCard() {
 
   const h = document.createElement("h3");
   h.className = "card-title";
-  if (card.url) {
-    const a = document.createElement("a");
-    a.href = card.url;
-    a.target = "_blank";
-    a.rel = "noreferrer noopener";
-    a.textContent = card.title;
-    h.appendChild(a);
-  } else {
-    h.textContent = card.title;
-  }
+  h.appendChild(storyButton(card));
 
   const sn = document.createElement("p");
   sn.className = "card-snippet";
@@ -873,7 +874,7 @@ function renderPoolList() {
       main.className = "art-main";
       const t = document.createElement("div");
       t.className = "art-title";
-      t.textContent = a.title;
+      t.appendChild(storyButton(a));
       const m = document.createElement("div");
       m.className = "art-meta";
       m.textContent = a.source;
@@ -935,12 +936,16 @@ function wireSwipe() {
   const el = $("#pool-card");
   if (!el) return;
   let startX = null;
+  let startY = 0;
   let dx = 0;
   const THRESHOLD = 90;
+  const TAP = 6;            // a finger never lands perfectly still
 
   el.addEventListener("pointerdown", (e) => {
-    if (e.target.tagName === "A") return;   // let links be links
+    if (e.button !== 0) return;
+    if (e.target.closest("a, button")) return;   // let controls be controls
     startX = e.clientX;
+    startY = e.clientY;
     dx = 0;
     el.setPointerCapture?.(e.pointerId);
     el.classList.add("dragging");
@@ -951,7 +956,7 @@ function wireSwipe() {
     el.style.transform = `translateX(${dx}px) rotate(${dx / 40}deg)`;
     el.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 420));
   });
-  const release = () => {
+  const release = (e) => {
     if (startX === null) return;
     el.classList.remove("dragging");
     const moved = dx;
@@ -962,6 +967,9 @@ function wireSwipe() {
     } else {
       el.style.transform = "";
       el.style.opacity = "";
+      const still = Math.abs(moved) < TAP && Math.abs(e.clientY - startY) < TAP;
+      const card = poolCardById(poolQueue[0]);
+      if (e.type === "pointerup" && still && card) openReader(card);
     }
   };
   el.addEventListener("pointerup", release);
@@ -970,7 +978,7 @@ function wireSwipe() {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!$("#panel-pool")?.classList.contains("active")) return;
+  if (!$("#panel-pool")?.classList.contains("active") || readerIsOpen()) return;
   if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
   if (e.key === "ArrowRight") { e.preventDefault(); commitTop("keep"); }
   if (e.key === "ArrowLeft") { e.preventDefault(); commitTop("skip"); }
