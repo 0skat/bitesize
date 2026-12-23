@@ -55,6 +55,7 @@ header h1 { margin: 0; font-size: 1.75rem; }
 }
 
 .tabs {
+  overflow-x: auto;             /* scroll the tabs, not the page */
   display: flex;
   gap: 0.5rem;
   max-width: 920px;
@@ -63,6 +64,7 @@ header h1 { margin: 0; font-size: 1.75rem; }
 }
 
 .tab {
+  flex-shrink: 0;
   border: 1px solid var(--border);
   background: var(--card);
   padding: 0.6rem 1.2rem;
@@ -366,8 +368,18 @@ footer {
 }
 
 .card-title { margin: 0.5rem 0 0.4rem; font-size: 1.12rem; line-height: 1.3; }
-.card-title a { color: var(--text); text-decoration: none; }
-.card-title a:hover { text-decoration: underline; }
+
+.story-link {
+  display: inline;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.story-link:hover { background: none; text-decoration: underline; }
 
 .card-snippet {
   margin: 0;
@@ -428,6 +440,65 @@ footer {
   .card-title { font-size: 1.05rem; }
   .pool-row { grid-template-columns: auto 2rem 1fr; }
 }
+
+/* ── Reader ───────────────────────────────────────────────────────────────── */
+
+.reader {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: var(--card);
+  color: var(--text);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The list behind stays put while the reader scrolls. */
+html:has(.reader[open]) { overflow: hidden; }
+
+.reader-bar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: max(0.6rem, env(safe-area-inset-top)) 1rem 0.6rem;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+.reader-bar a { color: var(--accent); font-size: 0.9rem; padding: 0.5rem 0; }
+
+.reader-page {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 4rem;
+  overflow-wrap: anywhere;
+}
+.reader-page h1 { margin: 0.3rem 0 1rem; font-size: 1.7rem; line-height: 1.25; }
+.reader-meta { margin: 0; color: var(--muted); font-size: 0.85rem; }
+
+.reader-body { font-family: Georgia, "Times New Roman", serif; font-size: 1.12rem; line-height: 1.65; }
+.reader-body p { margin: 0 0 1.1em; }
+
+.reader-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0 0 1.25rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+}
+.reader-note button { flex-shrink: 0; }
+.reader.loading .reader-note { color: var(--muted); }
 
 /* ── Login gate ───────────────────────────────────────────────────────────── */
 

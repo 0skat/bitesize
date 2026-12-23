@@ -207,3 +207,14 @@ def test_every_credential_setting_is_listed_as_secret():
         if k.endswith(("_api_key", "_password", "_secret"))
     }
     assert looks_secret == set(store.SECRET_KEYS)
+
+
+def test_reader_never_inserts_article_text_as_html(client):
+    """Article text and URLs come from other sites, into a page holding the token."""
+    r = client.get("/reader.js")
+    assert r.status_code == 200
+    js = r.get_data(as_text=True)
+    for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+        assert sink not in js
+    assert "webUrl(story.url)" in js
+    assert '<script src="/reader.js">' in client.get("/").get_data(as_text=True)
