@@ -12,6 +12,7 @@ import trafilatura
 import urllib3
 from bs4 import BeautifulSoup
 
+import page_check
 from config import console, get_settings
 
 
@@ -34,12 +35,16 @@ def _download_url(url: str, quiet: bool = False) -> bytes | None:
         return None
 
 
-def _download_within(url: str, seconds: float) -> bytes | None:
+def _download_within(
+    url: str, seconds: float, report: dict | None = None
+) -> bytes | None:
     """Like `_download_url`, but bounded by total time rather than per read.
 
     A `requests` timeout restarts with every chunk, so a server that trickles
-    bytes can hold a plain GET open far past it.
+    bytes can hold a plain GET open far past it. `report` is filled with the
+    HTTP status and, when nothing is returned, the reason.
     """
+    report = {} if report is None else report
     settings = get_settings()
     give_up = time.monotonic() + seconds
     try:
@@ -51,16 +56,21 @@ def _download_within(url: str, seconds: float) -> bytes | None:
             allow_redirects=True,
             stream=True,
         ) as response:
-            response.raise_for_status()
+            report["http_status"] = response.status_code
+            if not response.ok:
+                report["reason"] = page_check.reason_for_status(response.status_code)
+                return None
             chunks = []
             # read1 returns whatever has arrived. iter_content would sit waiting
             # to fill its buffer, and the clock would never be looked at.
             while chunk := response.raw.read1(65536, decode_content=True):
                 if time.monotonic() > give_up:
+                    report["reason"] = page_check.TIMEOUT
                     return None
                 chunks.append(chunk)
             return b"".join(chunks)
-    except (requests.RequestException, urllib3.exceptions.HTTPError, OSError):
+    except (requests.RequestException, urllib3.exceptions.HTTPError, OSError) as exc:
+        report["reason"] = page_check.reason_for_error(exc)
         return None
 
 

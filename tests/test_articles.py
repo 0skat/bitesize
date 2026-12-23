@@ -234,7 +234,7 @@ def test_bounded_download_returns_the_whole_page(monkeypatch, encoding):
 def test_no_mirror_is_tried_after_the_deadline(monkeypatch):
     tried = []
 
-    def slow(url, seconds):
+    def slow(url, seconds, report=None):
         tried.append(url)
         time.sleep(0.2)
 

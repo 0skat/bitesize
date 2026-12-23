@@ -363,6 +363,8 @@ than we already had, and those stories still carry a link.
 
 **Cost.** The free tier was removed in February 2026. Every plan now carries **$5 of monthly credit**, Search is **$5 per 1,000 requests**, and a card is required even for the credit. One query per section per day is roughly 300 requests a month — about $1.50, inside the credit. The body fallback adds one request per unreadable article, around $0.75 a month on observed numbers.
 
+**How many open in full.** `scripts/brave-fulltext.py` runs your searches, opens each result once the way the reader does, and reports the full-article rate by publisher and by reason (refused, paywalled, timeout, no text and so on). Run it where BiteSIze runs. It works on a copy of the database, never prints the key, and costs half a cent per section. `--again FILE` reopens the same stories after a change, for free; `--context` also counts how many of the failures Brave holds text for, at half a cent each.
+
 ### Picking the day's stories yourself
 
 The expensive half of a run is downloading article bodies and summarising them, and that used to happen to everything the title screen kept — eighty articles to publish twenty-five. Putting the decision between those two phases is both cheaper and more controllable: **only what you keep gets fetched and summarised.**

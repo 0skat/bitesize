@@ -463,7 +463,10 @@ def load_saved_bodies(articles: list[dict], settings) -> None:
             lambda art: article_store.open_article(art["pool_article_id"], retry=True),
             articles,
         ))
+    reasons: Counter = Counter()
     for art, got in zip(articles, opened):
+        if got and got["reason"]:
+            reasons[got["reason"]] += 1
         art["body_status"] = got["status"] if got else article_store.PREVIEW
         if got and got["content"]:
             art["content"] = got["content"]
@@ -472,6 +475,7 @@ def load_saved_bodies(articles: list[dict], settings) -> None:
     console.print(
         f"[green]✓[/green]  Full text for [bold]{len(articles) - len(missing)}[/bold]"
         f" / {len(articles)} stories"
+        + "".join(f" [dim]· {r}: {n}[/dim]" for r, n in reasons.most_common())
     )
     try:
         _brave_context_backfill(missing, settings)

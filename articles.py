@@ -21,6 +21,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import datetime, timedelta
 from typing import Any
 
+import page_check
 import paywall
 import pool as pool_store
 from config import console, get_settings
@@ -50,12 +51,18 @@ def init_db() -> None:
                 status TEXT NOT NULL,
                 content TEXT NOT NULL DEFAULT '',
                 fetched_via TEXT NOT NULL DEFAULT '',
-                fetched_at TEXT NOT NULL
+                fetched_at TEXT NOT NULL,
+                reason TEXT NOT NULL DEFAULT '',
+                http_status INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_article_texts_fetched_at
                 ON article_texts(fetched_at);
             """
         )
+        pool_store.add_missing_columns(conn, "article_texts", {
+            "reason": "TEXT NOT NULL DEFAULT ''",
+            "http_status": "INTEGER NOT NULL DEFAULT 0",
+        })
 
 
 def get_text(url: str) -> dict[str, Any] | None:
@@ -68,37 +75,50 @@ def get_text(url: str) -> dict[str, Any] | None:
     return dict(row) if row else None
 
 
-def _save(url: str, status: str, content: str, via: str) -> dict[str, Any]:
+def _save(
+    url: str, status: str, content: str, via: str, report: dict[str, Any]
+) -> dict[str, Any]:
     """Store a fetch. A worse result never replaces a full article."""
     now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
     with _get_connection() as conn:
         conn.execute(
             """
-            INSERT INTO article_texts (url, status, content, fetched_via, fetched_at)
-            VALUES (?,?,?,?,?)
+            INSERT INTO article_texts (
+                url, status, content, fetched_via, fetched_at, reason, http_status
+            ) VALUES (?,?,?,?,?,?,?)
             ON CONFLICT(url) DO UPDATE SET
                 status = excluded.status,
                 content = excluded.content,
                 fetched_via = excluded.fetched_via,
-                fetched_at = excluded.fetched_at
+                fetched_at = excluded.fetched_at,
+                reason = excluded.reason,
+                http_status = excluded.http_status
             WHERE article_texts.status != 'full' OR excluded.status = 'full'
             """,
-            (url, status, content, via, now),
+            (
+                url, status, content, via, now,
+                "" if status == FULL else report.get("reason", ""),
+                report.get("http_status", 0),
+            ),
         )
     return get_text(url)
 
 
 def _fetch_and_save(url: str, limit: float) -> dict[str, Any]:
     """Runs on a worker thread, and finishes even if nobody is still waiting."""
+    report: dict[str, Any] = {}
     try:
         text, via = paywall.fetch_best(
-            url, min_chars=FULL_MIN_CHARS, deadline=time.monotonic() + limit
+            url,
+            min_chars=FULL_MIN_CHARS,
+            deadline=time.monotonic() + limit,
+            report=report,
         )
         if len(text) >= FULL_MIN_CHARS:
             status = FULL
         else:
             status = PREVIEW if text else FAILED
-        return _save(url, status, text, via or "")
+        return _save(url, status, text, via or "", report)
     finally:
         with _lock:
             _in_flight.pop(url, None)
@@ -133,7 +153,8 @@ def open_article(article_id: int, *, retry: bool = False) -> dict[str, Any] | No
     `status` says what `content` is: the full article, a preview (a teaser from
     the page, or the feed's snippet), or failed with nothing to show. A stored
     result that is not full is only fetched again when `retry` is set, because
-    an automatic retry would make every open of a blocked site slow.
+    an automatic retry would make every open of a blocked site slow. `reason`
+    is one of `page_check`'s, or "" when it is full or nobody recorded one.
     """
     story = pool_store.get_article(article_id)
     if story is None:
@@ -165,6 +186,8 @@ def open_article(article_id: int, *, retry: bool = False) -> dict[str, Any] | No
         "fetched_via": via,
         "fetched_at": row["fetched_at"] if row else "",
         "timed_out": timed_out,
+        "reason": page_check.TIMEOUT if timed_out else row["reason"] if row else "",
+        "http_status": row["http_status"] if row else 0,
     }
 
 
