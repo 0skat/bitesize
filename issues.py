@@ -14,6 +14,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from pool import add_missing_columns
 from settings_store import _get_connection
 
 # Fields of an article dict that the EPUB writer needs back. `content` is the
@@ -28,6 +29,7 @@ _ARTICLE_FIELDS = (
     "tipo",
     "relevance",
     "relevance_source",
+    "body_status",
 )
 
 
@@ -60,11 +62,16 @@ def init_db() -> None:
                 tipo TEXT NOT NULL DEFAULT '',
                 temas TEXT NOT NULL DEFAULT '[]',
                 relevance INTEGER NOT NULL DEFAULT 0,
-                relevance_source TEXT NOT NULL DEFAULT ''
+                relevance_source TEXT NOT NULL DEFAULT '',
+                body_status TEXT NOT NULL DEFAULT ''
             );
             CREATE INDEX IF NOT EXISTS idx_issue_articles_issue
                 ON issue_articles(issue_id);
             """
+        )
+        # Kept so a rebuild still labels the stories that were only previews.
+        add_missing_columns(
+            conn, "issue_articles", {"body_status": "TEXT NOT NULL DEFAULT ''"}
         )
 
 
@@ -112,6 +119,7 @@ def record_issue(
                         json.dumps(art.get("temas") or [], ensure_ascii=False),
                         int(art.get("relevance") or 0),
                         str(art.get("relevance_source") or ""),
+                        str(art.get("body_status") or ""),
                     )
                 )
         conn.executemany(
@@ -119,8 +127,8 @@ def record_issue(
             INSERT INTO issue_articles (
                 issue_id, section, section_order, section_kind, position,
                 title, url, source, summary, content, published, tipo, temas,
-                relevance, relevance_source
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                relevance, relevance_source, body_status
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             rows,
         )
@@ -212,6 +220,7 @@ def load_issue(issue_id: int) -> dict[str, Any] | None:
                 "temas": _row_to_article(r)["temas"],
                 "relevance": r["relevance"],
                 "relevance_source": r["relevance_source"],
+                "body_status": r["body_status"],
                 "excluded": bool(r["excluded"]),
             }
         )

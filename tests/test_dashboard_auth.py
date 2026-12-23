@@ -102,6 +102,7 @@ def test_delete_category_with_a_token_is_allowed(client, token):
         ("delete", "/api/issues/1"),
         ("put", "/api/pools/1/picks"),
         ("post", "/api/pools/1/build"),
+        ("post", "/api/book/build"),
         ("post", "/api/pools/refresh"),
         ("delete", "/api/pools/1"),
     ],

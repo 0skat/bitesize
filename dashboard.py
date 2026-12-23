@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import os
 import secrets
+import threading
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -429,30 +430,53 @@ def post_pool_refresh_api():
     return jsonify({"ok": True, "pool": pool_store.load_pool(pool_id)}), 201
 
 
-@app.post("/api/pools/<int:pool_id>/build")
-def post_pool_build_api(pool_id: int):
-    """Summarise the kept articles and publish them. Costs AI calls."""
+# Two builds at once would put the same stories in two books and pay twice.
+_build_lock = threading.Lock()
+
+
+def _build(pool_id: int | None):
+    """Summarise saved stories and publish them. Costs AI calls."""
     import main as digest
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
     deliver = bool(data.get("deliver", True))
-    settings = store.load_settings()
-
-    result = digest.run_build(
-        pool_id, settings, no_kindle=not deliver, no_books=not deliver
-    )
+    if not _build_lock.acquire(blocking=False):
+        return jsonify({"error": "A book is already being built."}), 409
+    try:
+        result = digest.run_build(
+            pool_id,
+            store.load_settings(),
+            no_kindle=not deliver,
+            no_books=not deliver,
+            include_published=bool(data.get("include_published")),
+        )
+    finally:
+        _build_lock.release()
     if result is None:
-        return jsonify({"error": "Nothing built — pick some articles first"}), 400
+        return jsonify(
+            {"error": "Nothing built: no saved stories with text to print."}
+        ), 400
+    path = result.pop("path")
+    return jsonify({"ok": True, "epub_name": path.name, **result})
 
-    out_path, issue_id = result
-    return jsonify(
-        {
-            "ok": True,
-            "issue_id": issue_id,
-            "epub_name": out_path.name,
-            "pool": pool_store.load_pool(pool_id),
-        }
-    )
+
+@app.get("/api/book")
+def get_book_api():
+    """How many saved stories the next book would hold."""
+    return jsonify(story_store.saved_counts())
+
+
+@app.post("/api/book/build")
+def post_book_build_api():
+    """One book from the saved stories of every pool."""
+    return _build(None)
+
+
+@app.post("/api/pools/<int:pool_id>/build")
+def post_pool_build_api(pool_id: int):
+    """One book from a single pool."""
+    return _build(pool_id)
 
 
 @app.delete("/api/pools/<int:pool_id>")

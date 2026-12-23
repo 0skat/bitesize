@@ -36,6 +36,7 @@ EPUB_LABELS: dict[str, dict[str, str]] = {
         "fallback_global_editorial": (
             "Este resumo cobre {total} histórias em {sections} seções."
         ),
+        "preview_only": "Apenas uma prévia. O artigo completo não pôde ser carregado.",
         "tipo_resumo": "Resumo",
         "tipo_artigo_completo": "Artigo completo",
         "tema_política": "política",
@@ -95,6 +96,7 @@ EPUB_LABELS: dict[str, dict[str, str]] = {
         "fallback_global_editorial": (
             "Today's digest covers {total} stories across {sections} sections."
         ),
+        "preview_only": "Preview only. The full article could not be loaded.",
         "tipo_resumo": "Summary",
         "tipo_artigo_completo": "Full article",
         "tema_política": "politics",
@@ -154,6 +156,7 @@ EPUB_LABELS: dict[str, dict[str, str]] = {
         "fallback_global_editorial": (
             "Este resumen cubre {total} noticias en {sections} secciones."
         ),
+        "preview_only": "Solo un avance. No se pudo cargar el artículo completo.",
         "tipo_resumo": "Resumen",
         "tipo_artigo_completo": "Artículo completo",
         "tema_política": "política",
