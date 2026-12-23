@@ -12,6 +12,7 @@ picks through it, and `main.py --build` turns the keepers into an issue.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
@@ -51,12 +52,39 @@ def init_db() -> None:
                 source TEXT NOT NULL DEFAULT '',
                 published TEXT NOT NULL DEFAULT '',
                 rss_snippet TEXT NOT NULL DEFAULT '',
-                prefilter_score INTEGER NOT NULL DEFAULT 0
+                prefilter_score INTEGER NOT NULL DEFAULT 0,
+                published_ts INTEGER NOT NULL DEFAULT 0,
+                via TEXT NOT NULL DEFAULT '',
+                image_url TEXT NOT NULL DEFAULT '',
+                extra_snippets TEXT NOT NULL DEFAULT '[]'
             );
             CREATE INDEX IF NOT EXISTS idx_pool_articles_pool
                 ON pool_articles(pool_id);
             """
         )
+        _add_missing_columns(conn)
+
+
+# Added after the first release, so a database from before them needs an ALTER.
+_ADDED_COLUMNS = {
+    "published_ts": "INTEGER NOT NULL DEFAULT 0",
+    "via": "TEXT NOT NULL DEFAULT ''",
+    "image_url": "TEXT NOT NULL DEFAULT ''",
+    "extra_snippets": "TEXT NOT NULL DEFAULT '[]'",
+}
+
+
+def _add_missing_columns(conn: sqlite3.Connection) -> None:
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(pool_articles)")}
+    for name, spec in _ADDED_COLUMNS.items():
+        if name in have:
+            continue
+        try:
+            conn.execute(f"ALTER TABLE pool_articles ADD COLUMN {name} {spec}")
+        except sqlite3.OperationalError as exc:
+            # The dashboard and the morning timer can both get here first.
+            if "duplicate column" not in str(exc):
+                raise
 
 
 def record_pool(candidates: list[dict]) -> int:
@@ -77,8 +105,9 @@ def record_pool(candidates: list[dict]) -> int:
             """
             INSERT INTO pool_articles (
                 pool_id, section, position, title, url, source, published,
-                rss_snippet, prefilter_score
-            ) VALUES (?,?,?,?,?,?,?,?,?)
+                rss_snippet, prefilter_score, published_ts, via, image_url,
+                extra_snippets
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
             """,
             [
                 (
@@ -89,8 +118,17 @@ def record_pool(candidates: list[dict]) -> int:
                     str(art.get("url") or ""),
                     str(art.get("source") or ""),
                     str(art.get("published") or ""),
-                    str(art.get("rss_snippet") or art.get("content") or ""),
+                    str(
+                        art.get("preview")
+                        or art.get("rss_snippet")
+                        or art.get("content")
+                        or ""
+                    ),
                     int(art.get("prefilter_score") or 0),
+                    int(art.get("published_ts") or 0),
+                    str(art.get("via") or ""),
+                    str(art.get("image_url") or ""),
+                    json.dumps(art.get("extra_snippets") or [], ensure_ascii=False),
                 )
                 for position, art in enumerate(candidates)
             ],
@@ -142,6 +180,13 @@ def list_pools(limit: int = 20) -> list[dict[str, Any]]:
     return out
 
 
+def _clip(text: str, limit: int = 400) -> str:
+    """Card-sized text, cut between words."""
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
+
+
 def _row_to_card(row: sqlite3.Row) -> dict[str, Any]:
     pick = row["pick"]
     return {
@@ -151,7 +196,10 @@ def _row_to_card(row: sqlite3.Row) -> dict[str, Any]:
         "url": row["url"],
         "source": row["source"],
         "published": row["published"],
-        "snippet": row["rss_snippet"][:400],
+        "published_ts": row["published_ts"],
+        "via": row["via"],
+        "image_url": row["image_url"],
+        "snippet": _clip(row["rss_snippet"]),
         "prefilter_score": row["prefilter_score"],
         "pick": "keep" if pick == KEEP else "skip" if pick == SKIP else "undecided",
     }
@@ -188,7 +236,7 @@ def load_pool(pool_id: int) -> dict[str, Any] | None:
 
 
 def get_article(article_id: int) -> dict[str, Any] | None:
-    """One pool story by id, with its whole snippet rather than a card's worth."""
+    """One pool story by id, with every snippet rather than a card's worth."""
     init_db()
     with _get_connection() as conn:
         row = conn.execute(
@@ -196,7 +244,10 @@ def get_article(article_id: int) -> dict[str, Any] | None:
         ).fetchone()
     if row is None:
         return None
-    return {**_row_to_card(row), "snippet": row["rss_snippet"]}
+    return {
+        **_row_to_card(row),
+        "snippet": "\n".join([row["rss_snippet"], *json.loads(row["extra_snippets"])]).strip(),
+    }
 
 
 def set_picks(article_ids: list[int], pick: str) -> int:
@@ -231,6 +282,10 @@ def picked_articles(pool_id: int) -> list[dict[str, Any]]:
             """,
             (int(pool_id), KEEP),
         ).fetchall()
+    texts = [
+        " ".join([r["rss_snippet"], *json.loads(r["extra_snippets"])]).strip()
+        for r in rows
+    ]
     return [
         {
             "title": r["title"],
@@ -238,11 +293,14 @@ def picked_articles(pool_id: int) -> list[dict[str, Any]]:
             "source": r["source"],
             "published": r["published"],
             "category": r["section"],
-            "content": r["rss_snippet"],
-            "rss_snippet": r["rss_snippet"],
+            "content": text,
+            "rss_snippet": text,
             "prefilter_score": r["prefilter_score"],
+            "published_ts": r["published_ts"],
+            "via": r["via"],
+            "image_url": r["image_url"],
         }
-        for r in rows
+        for r, text in zip(rows, texts)
     ]
 
 

@@ -229,6 +229,11 @@ def main() -> int:
         undated = sum(1 for a in results if not a["published_ts"])
         if undated:
             print(f"  [dim]{undated} with no readable date[/dim]")
+        if results:
+            images = sum(1 for a in results if a["image_url"])
+            extras = sum(1 for a in results if a["extra_snippets"])
+            print(f"  {images}/{len(results)} with an image, "
+                  f"{extras}/{len(results)} with extra snippets")
 
     print(f"\n{len(queries)} request(s), {total} results"
           + (f", {fresh} not previously offered" if args.seen else ""))

@@ -21,6 +21,7 @@ which at one query per section per day is about $1.50 a month.
 
 from __future__ import annotations
 
+import html
 import os
 import re
 import time
@@ -119,17 +120,39 @@ def _timestamp(result: dict[str, Any], *, now: float | None = None) -> int:
     return 0
 
 
+def _plain(text: Any) -> str:
+    """Brave text without its markup: matched words arrive inside `<strong>`.
+
+    Tags go before entities are decoded, so an article that really is about
+    `&lt;div&gt;` keeps the word.
+    """
+    text = re.sub(r"</?[a-zA-Z][^<>]*>", "", str(text or ""))
+    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+def _image(result: dict[str, Any]) -> str:
+    """The result's thumbnail, preferring Brave's resized copy to the original."""
+    thumb = result.get("thumbnail")
+    if not isinstance(thumb, dict):
+        return ""
+    for url in (thumb.get("src"), thumb.get("original")):
+        if isinstance(url, str) and url.lower().startswith(("http://", "https://")):
+            return url
+    return ""
+
+
 def _to_article(result: dict[str, Any]) -> dict[str, Any] | None:
     """One Brave result in the shape the rest of the pipeline expects."""
-    title = (result.get("title") or "").strip()
+    title = _plain(result.get("title"))
     url = (result.get("url") or "").strip()
     if not title or not url:
         return None
 
-    snippet = (result.get("description") or "").strip()
-    extra = result.get("extra_snippets") or []
-    if extra:
-        snippet = " ".join([snippet, *[str(x) for x in extra]]).strip()
+    extra = result.get("extra_snippets")
+    texts = [result.get("description"), *(extra if isinstance(extra, list) else [])]
+    # dict.fromkeys: Brave sometimes repeats the description as a snippet.
+    texts = list(dict.fromkeys(t for t in map(_plain, texts) if t))
+    snippet = " ".join(texts)
 
     ts = _timestamp(result)
     return {
@@ -138,6 +161,11 @@ def _to_article(result: dict[str, Any]) -> dict[str, Any] | None:
         "title": title,
         "content": snippet,
         "rss_snippet": snippet,
+        # The same text in parts: one readable description to show in a list,
+        # and the unrelated fragments Brave adds, which do not read on from it.
+        "preview": texts[0] if texts else "",
+        "extra_snippets": texts[1:],
+        "image_url": _image(result),
         "url": url,
         "published": datetime.fromtimestamp(ts).strftime("%H:%M") if ts else "",
         "published_ts": ts,

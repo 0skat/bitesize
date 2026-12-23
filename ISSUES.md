@@ -30,6 +30,10 @@ serve publicly. Those stories still carry a link. The text Brave returns is
 relevance-scored chunks, so it is a long excerpt rather than a verbatim
 article.
 
+## RSS dates were shifted by the UTC offset — fixed
+
+`feed.fetch_feed` read feedparser's UTC time as local time, so every RSS story's age was wrong by the machine's UTC offset. `max_article_age_days` cut at the wrong moment by the same amount. Brave dates were always right. Fixed in `feed._entry_timestamp`, which also uses an entry's updated date when it has no published one.
+
 ## The same stories were offered every morning — fixed
 
 **Expected:** a new pool is a new set of candidates.
