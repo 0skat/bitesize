@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from datetime import datetime
 from typing import Callable
 from urllib.parse import quote
@@ -157,9 +158,18 @@ def _usable(text: str, min_chars: int | None = None) -> bool:
     return len((text or "").strip()) >= min_chars
 
 
-def fetch_with_paywall_bypass(url: str) -> tuple[str, str | None]:
+def fetch_best(
+    url: str,
+    *,
+    min_chars: int | None = None,
+    deadline: float | None = None,
+) -> tuple[str, str | None]:
     """
     Fetch article body: direct URL first, then archive mirrors.
+
+    Stops at the first text of at least `min_chars`. Failing that, returns the
+    longest shorter text seen, so the caller must check the length. `deadline`
+    is a `time.monotonic()` value after which no further request is started.
 
     Returns (text, source) where source is 'direct', a mirror name, or None.
 
@@ -172,31 +182,45 @@ def fetch_with_paywall_bypass(url: str) -> tuple[str, str | None]:
     if not url.strip():
         return "", None
 
-    from feed import _download_url
+    from feed import _download_url, _download_within
+
+    if min_chars is None:
+        min_chars = get_settings().min_body_chars
 
     _record_article()
-    min_chars = get_settings().min_body_chars
+    best: tuple[str, str | None] = ("", None)
+    sources = [("direct", lambda u: u)]
+    if getattr(get_settings(), "paywall_mirrors_enabled", False):
+        sources += MIRRORS
+    for name, build in sources:
+        if deadline is None:
+            fetch = lambda target: _download_url(target, quiet=True)  # noqa: E731
+        else:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            fetch = lambda target: _download_within(target, left)  # noqa: E731
 
-    _record_direct(attempt=True)
-    raw = _download_url(url, quiet=True)
-    if raw:
-        text = _extract_text(raw)
-        if _usable(text, min_chars):
-            _record_direct(attempt=False, success=True)
-            return text, "direct"
-
-    if not getattr(get_settings(), "paywall_mirrors_enabled", False):
-        return "", None
-
-    for name, build_mirror in MIRRORS:
-        mirror_url = build_mirror(url)
-        _record_mirror(name, attempt=True)
-        raw = _download_url(mirror_url, quiet=True)
+        if name == "direct":
+            _record_direct(attempt=True)
+        else:
+            _record_mirror(name, attempt=True)
+        raw = fetch(build(url))
         if not raw:
             continue
         text = _extract_text(raw)
         if _usable(text, min_chars):
-            _record_mirror(name, attempt=False, success=True)
+            if name == "direct":
+                _record_direct(attempt=False, success=True)
+            else:
+                _record_mirror(name, attempt=False, success=True)
             return text, name
+        if len(text) > len(best[0]):
+            best = (text, name)
+    return best
 
-    return "", None
+
+def fetch_with_paywall_bypass(url: str) -> tuple[str, str | None]:
+    """`fetch_best`, but text too short to use counts as nothing at all."""
+    text, source = fetch_best(url)
+    return (text, source) if _usable(text) else ("", None)

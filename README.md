@@ -378,6 +378,7 @@ So a run splits in two.
 
 The **Pool** tab is the picking interface. One card at a time, showing section, source, screen score, headline and the feed's preview text:
 
+- **Tap** the card or a headline to read the full article in the app. If the site will not give it up you get the preview, labelled as one, with a link to the original.
 - **Swipe or drag** the card — right keeps, left skips. Works with a mouse, a trackpad or a finger.
 - **← / → / Z** on a keyboard: skip, keep, undo.
 - *Everything else in this pool* expands the full list, grouped by section, so you can see what you passed on and pull something back at any point before building.
@@ -554,7 +555,7 @@ Dashboard: `./run.sh dashboard` → http://127.0.0.1:8765 locally, or the `https
 | --- | --- |
 | Settings | AI, language, delivery, integrations |
 | Sources | Categories and feeds |
-| Pool | Swipe screened headlines; build an issue from your picks |
+| Pool | Read and swipe screened headlines; build an issue from your picks |
 | Issue | What the last runs picked; drop stories and rebuild |
 | Preview | Live headlines (five at first, then show more) |
 | Kindle | Delivery status |

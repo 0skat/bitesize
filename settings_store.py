@@ -42,6 +42,11 @@ SETTINGS_DEFAULTS: dict[str, tuple[str, str, Any]] = {
     "max_articles_per_feed": ("feed", "int", 10),
     "feed_timeout": ("feed", "int", 15),
     "truncate_chars": ("feed", "int", 450),
+    # Longest a tap on a story waits for its page, mirrors included (seconds).
+    "article_open_timeout": ("feed", "int", 20),
+    # Days to keep downloaded article text. Kept stories are never dropped.
+    # 0 keeps everything.
+    "article_keep_days": ("feed", "int", 30),
     "user_agent": (
         "feed",
         "str",
@@ -166,6 +171,8 @@ class Settings:
     max_articles_per_feed: int = 10
     feed_timeout: int = 15
     truncate_chars: int = 450
+    article_open_timeout: int = 20
+    article_keep_days: int = 30
     user_agent: str = "BiteSIze/1.0 (+https://github.com/local/bitesize)"
     paywall_mirrors_enabled: bool = False
     min_body_chars: int = 180
@@ -285,6 +292,11 @@ def init_db() -> None:
                 )
 
 
+# Never returned by the settings API, which reports only `<key>_set`. A new
+# credential setting must be added here; the dashboard follows from the flag.
+SECRET_KEYS = frozenset({"smtp_password", "brave_api_key"})
+
+
 def load_settings() -> Settings:
     init_db()
     with _get_connection() as conn:
@@ -308,8 +320,13 @@ def set_setting(key: str, value: Any) -> None:
 
 def update_settings(updates: dict[str, Any]) -> Settings:
     for key, value in updates.items():
-        if key == "smtp_password" and not str(value or "").strip():
-            continue
+        if key in SECRET_KEYS:
+            # The API never sends the stored value, so a form posts back blank
+            # for "unchanged". Clearing has to be explicit: null.
+            if value is None:
+                value = ""
+            elif not str(value).strip():
+                continue
         set_setting(key, value)
     return load_settings()
 
@@ -324,9 +341,9 @@ def settings_for_api(mask_secrets: bool = True) -> dict[str, dict[str, Any]]:
     for row in rows:
         key = row["key"]
         val = _decode_value(row["value"], row["value_type"])
-        if mask_secrets and key == "smtp_password":
+        if mask_secrets and key in SECRET_KEYS:
             grouped.setdefault(row["grp"], {})[key] = ""
-            grouped[row["grp"]]["smtp_password_set"] = bool(val)
+            grouped[row["grp"]][f"{key}_set"] = bool(val)
             continue
         grouped.setdefault(row["grp"], {})[key] = val
     return grouped

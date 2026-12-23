@@ -158,3 +158,63 @@ def test_put_settings_skips_blank_smtp_password(client):
     )
     assert r.status_code == 200
     assert store.load_settings().smtp_password == "keep-me"
+
+
+AUTH = {"Authorization": "Bearer test-token"}
+
+
+@pytest.mark.parametrize("key", sorted(store.SECRET_KEYS))
+def test_secrets_never_leave_through_the_settings_api(client, key):
+    store.set_setting(key, "super-secret")
+    read = client.get("/api/settings")
+    written = client.put("/api/settings", json={"feed_timeout": 20}, headers=AUTH)
+    replaced = client.put("/api/settings", json={key: "other-secret"}, headers=AUTH)
+    group = store.SETTINGS_DEFAULTS[key][0]
+    for r in (read, written, replaced):
+        assert r.status_code == 200
+        assert "-secret" not in r.get_data(as_text=True)
+        assert r.get_json()[group][key] == ""
+        assert r.get_json()[group][f"{key}_set"] is True
+
+
+@pytest.mark.parametrize("key", sorted(store.SECRET_KEYS))
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_blank_secret_keeps_the_stored_one(client, key, blank):
+    store.set_setting(key, "keep-me")
+    r = client.put(
+        "/api/settings", json={key: blank, "feed_timeout": 21}, headers=AUTH
+    )
+    assert r.status_code == 200
+    assert getattr(store.load_settings(), key) == "keep-me"
+    assert store.load_settings().feed_timeout == 21
+
+
+@pytest.mark.parametrize("key", sorted(store.SECRET_KEYS))
+def test_secret_can_be_replaced_then_cleared_with_null(client, key):
+    store.set_setting(key, "old")
+    client.put("/api/settings", json={key: "new"}, headers=AUTH)
+    assert getattr(store.load_settings(), key) == "new"
+
+    r = client.put("/api/settings", json={key: None}, headers=AUTH)
+    assert getattr(store.load_settings(), key) == ""
+    group = store.SETTINGS_DEFAULTS[key][0]
+    assert r.get_json()[group][f"{key}_set"] is False
+
+
+def test_every_credential_setting_is_listed_as_secret():
+    looks_secret = {
+        k for k in store.SETTINGS_DEFAULTS
+        if k.endswith(("_api_key", "_password", "_secret"))
+    }
+    assert looks_secret == set(store.SECRET_KEYS)
+
+
+def test_reader_never_inserts_article_text_as_html(client):
+    """Article text and URLs come from other sites, into a page holding the token."""
+    r = client.get("/reader.js")
+    assert r.status_code == 200
+    js = r.get_data(as_text=True)
+    for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+        assert sink not in js
+    assert "webUrl(story.url)" in js
+    assert '<script src="/reader.js">' in client.get("/").get_data(as_text=True)

@@ -7,6 +7,7 @@ import certifi
 import feedparser
 import requests
 import trafilatura
+import urllib3
 from bs4 import BeautifulSoup
 
 from config import console, get_settings
@@ -28,6 +29,36 @@ def _download_url(url: str, quiet: bool = False) -> bytes | None:
     except requests.RequestException as exc:
         if not quiet:
             console.print(f"  [yellow]⚠  fetch failed {url}: {exc}[/yellow]")
+        return None
+
+
+def _download_within(url: str, seconds: float) -> bytes | None:
+    """Like `_download_url`, but bounded by total time rather than per read.
+
+    A `requests` timeout restarts with every chunk, so a server that trickles
+    bytes can hold a plain GET open far past it.
+    """
+    settings = get_settings()
+    give_up = time.monotonic() + seconds
+    try:
+        with requests.get(
+            url,
+            timeout=min(settings.feed_timeout, seconds),
+            headers={"User-Agent": settings.user_agent},
+            verify=certifi.where(),
+            allow_redirects=True,
+            stream=True,
+        ) as response:
+            response.raise_for_status()
+            chunks = []
+            # read1 returns whatever has arrived. iter_content would sit waiting
+            # to fill its buffer, and the clock would never be looked at.
+            while chunk := response.raw.read1(65536, decode_content=True):
+                if time.monotonic() > give_up:
+                    return None
+                chunks.append(chunk)
+            return b"".join(chunks)
+    except (requests.RequestException, urllib3.exceptions.HTTPError, OSError):
         return None
 
 

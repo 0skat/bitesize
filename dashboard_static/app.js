@@ -115,6 +115,39 @@ function inputForKey(key, value) {
   return input;
 }
 
+// The API sends secrets as "" plus a `<key>_set` flag. Blank means unchanged,
+// so removing a stored one needs its own control, which saves as null.
+function isSecretSetting(key, fields) {
+  return `${key}_set` in fields;
+}
+
+function secretInput(key, isSet) {
+  const input = inputForKey(key, "");
+  input.type = "password";
+  // Stops a browser filling the dashboard login into an API key field.
+  input.autocomplete = "new-password";
+  input.dataset.secret = "1";
+  const wrap = document.createElement("div");
+  wrap.className = "secret-field";
+  wrap.appendChild(input);
+  if (!isSet) return { input, wrap };
+
+  const clear = document.createElement("button");
+  clear.type = "button";
+  const setCleared = (on) => {
+    if (on) input.value = "";
+    input.dataset.clear = on ? "1" : "";
+    input.placeholder = on ? "Removed on save" : "•••••••• (unchanged)";
+    clear.textContent = on ? "Keep" : "Clear";
+    clear.setAttribute("aria-label", `${clear.textContent} ${key.replace(/_/g, " ")}`);
+  };
+  clear.onclick = () => setCleared(!input.dataset.clear);
+  input.addEventListener("input", () => setCleared(false));
+  setCleared(false);
+  wrap.appendChild(clear);
+  return { input, wrap };
+}
+
 function renderSettingsGroups() {
   const root = $("#settings-groups");
   root.innerHTML = "";
@@ -126,14 +159,17 @@ function renderSettingsGroups() {
     title.textContent = GROUP_LABELS[group] || group;
     card.appendChild(title);
     for (const [key, value] of Object.entries(fields)) {
+      if (key.endsWith("_set") && key.slice(0, -4) in fields) continue;
       const row = document.createElement("div");
       row.className = "field";
       const label = document.createElement("label");
       label.textContent = key.replace(/_/g, " ");
       label.htmlFor = key;
-      const input = inputForKey(key, value);
+      const { input, wrap } = isSecretSetting(key, fields)
+        ? secretInput(key, fields[`${key}_set`])
+        : { input: inputForKey(key, value) };
       input.id = key;
-      row.append(label, input);
+      row.append(label, wrap || input);
       card.appendChild(row);
     }
     root.appendChild(card);
@@ -145,17 +181,15 @@ function renderKindleFields() {
   root.innerHTML = "";
   const fields = settingsData.kindle || {};
   for (const key of KINDLE_KEYS) {
-    if (key === "smtp_password_set") continue;
     const row = document.createElement("div");
     row.className = "field";
     const label = document.createElement("label");
     label.textContent = key.replace(/_/g, " ");
-    const input = inputForKey(key, fields[key]);
-    if (key === "smtp_password" && fields.smtp_password_set && !fields[key]) {
-      input.placeholder = "•••••••• (unchanged)";
-    }
+    const { input, wrap } = isSecretSetting(key, fields)
+      ? secretInput(key, fields[`${key}_set`])
+      : { input: inputForKey(key, fields[key]) };
     input.dataset.kindle = "1";
-    row.append(label, input);
+    row.append(label, wrap || input);
     root.appendChild(row);
   }
 }
@@ -164,7 +198,8 @@ function collectInputs(container) {
   const out = {};
   container.querySelectorAll("[data-key]").forEach((el) => {
     const key = el.dataset.key;
-    if (key === "smtp_password" && !el.value.trim()) {
+    if (el.dataset.secret && !el.value.trim()) {
+      if (el.dataset.clear) out[key] = null;
       return;
     }
     out[key] = el.type === "checkbox" ? el.checked : el.value;
@@ -186,7 +221,9 @@ async function saveSettings(container, statusEl) {
       body: JSON.stringify(updates),
     });
     setStatus(statusEl, "Saved.", true);
-    renderKindleFields();
+    // Only the form just saved: redrawing the other would drop unsaved edits.
+    if (container.id === "kindle-fields") renderKindleFields();
+    else renderSettingsGroups();
   } catch (e) {
     setStatus(statusEl, e.message, false);
   }
@@ -752,6 +789,16 @@ function renderPool() {
   renderPoolList();
 }
 
+// A headline that opens the reader. A real button, so it works from a keyboard.
+function storyButton(card) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "story-link";
+  b.textContent = card.title;
+  b.onclick = () => openReader(card);
+  return b;
+}
+
 function renderPoolCard() {
   const el = $("#pool-card");
   el.style.transform = "";
@@ -780,16 +827,7 @@ function renderPoolCard() {
 
   const h = document.createElement("h3");
   h.className = "card-title";
-  if (card.url) {
-    const a = document.createElement("a");
-    a.href = card.url;
-    a.target = "_blank";
-    a.rel = "noreferrer noopener";
-    a.textContent = card.title;
-    h.appendChild(a);
-  } else {
-    h.textContent = card.title;
-  }
+  h.appendChild(storyButton(card));
 
   const sn = document.createElement("p");
   sn.className = "card-snippet";
@@ -838,7 +876,7 @@ function renderPoolList() {
       main.className = "art-main";
       const t = document.createElement("div");
       t.className = "art-title";
-      t.textContent = a.title;
+      t.appendChild(storyButton(a));
       const m = document.createElement("div");
       m.className = "art-meta";
       m.textContent = a.source;
@@ -900,12 +938,16 @@ function wireSwipe() {
   const el = $("#pool-card");
   if (!el) return;
   let startX = null;
+  let startY = 0;
   let dx = 0;
   const THRESHOLD = 90;
+  const TAP = 6;            // a finger never lands perfectly still
 
   el.addEventListener("pointerdown", (e) => {
-    if (e.target.tagName === "A") return;   // let links be links
+    if (e.button !== 0) return;
+    if (e.target.closest("a, button")) return;   // let controls be controls
     startX = e.clientX;
+    startY = e.clientY;
     dx = 0;
     el.setPointerCapture?.(e.pointerId);
     el.classList.add("dragging");
@@ -916,7 +958,7 @@ function wireSwipe() {
     el.style.transform = `translateX(${dx}px) rotate(${dx / 40}deg)`;
     el.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 420));
   });
-  const release = () => {
+  const release = (e) => {
     if (startX === null) return;
     el.classList.remove("dragging");
     const moved = dx;
@@ -927,6 +969,9 @@ function wireSwipe() {
     } else {
       el.style.transform = "";
       el.style.opacity = "";
+      const still = Math.abs(moved) < TAP && Math.abs(e.clientY - startY) < TAP;
+      const card = poolCardById(poolQueue[0]);
+      if (e.type === "pointerup" && still && card) openReader(card);
     }
   };
   el.addEventListener("pointerup", release);
@@ -935,7 +980,7 @@ function wireSwipe() {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (!$("#panel-pool")?.classList.contains("active")) return;
+  if (!$("#panel-pool")?.classList.contains("active") || readerIsOpen()) return;
   if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
   if (e.key === "ArrowRight") { e.preventDefault(); commitTop("keep"); }
   if (e.key === "ArrowLeft") { e.preventDefault(); commitTop("skip"); }

@@ -75,7 +75,7 @@
           <button id="pool-undo">Undo</button>
           <button id="pool-keep" class="keep-btn">Keep ✓</button>
         </div>
-        <p class="stack-hint">Swipe or drag the card · ← skip · → keep · Z undo</p>
+        <p class="stack-hint">Tap to read · swipe or drag · ← skip · → keep · Z undo</p>
       </div>
 
       <details id="pool-browse">
@@ -122,6 +122,23 @@
   </footer>
   </div>
 
+  <dialog id="reader" class="reader" aria-labelledby="reader-title">
+    <div class="reader-bar">
+      <button id="reader-close" type="button">← Back</button>
+      <a id="reader-original" target="_blank" rel="noreferrer noopener">Open original ↗</a>
+    </div>
+    <article class="reader-page">
+      <p id="reader-meta" class="reader-meta"></p>
+      <h1 id="reader-title"></h1>
+      <div id="reader-note" class="reader-note" hidden>
+        <span id="reader-note-text" role="status"></span>
+        <button id="reader-retry" type="button" hidden>Try again</button>
+      </div>
+      <div id="reader-body" class="reader-body"></div>
+    </article>
+  </dialog>
+
   <script src="/app.js"></script>
+  <script src="/reader.js"></script>
 </body>
 </html>
