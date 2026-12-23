@@ -82,7 +82,8 @@ function storyCard(story) {
 
   const text = el("div", "story-text");
   text.append(el("p", "story-meta",
-    [story.source, story.section, publishedLabel(story)].filter(Boolean).join(" · ")));
+    [story.source, story.section, publishedLabel(story), story.in_book && "In a book"]
+      .filter(Boolean).join(" · ")));
   const h = el("h3");
   const open = el("button", "story-link", story.title);
   open.type = "button";
@@ -270,7 +271,7 @@ async function changeState(id, to) {
     toast(to === "keep" ? "Saved." : to === "skip" ? "Hidden."
       : from === "keep" ? "Removed from saved." : "Back in the feed.");
     setStatus($("#feed-status"), "", true);
-    if ($("#book").open) loadBookDays().catch(feedError);
+    if ($("#book").open) loadBook().catch(feedError);
   } catch (e) {
     feedError(e);
     if (readerIsOpen()) readerNote(e.message);
@@ -402,23 +403,32 @@ async function refreshFeed() {
 $("#feed-refresh").onclick = refreshFeed;
 
 // ── Book ────────────────────────────────────────────────────────────────────
-// Still one day at a time, because a build works from one pool.
 
-async function loadBookDays() {
-  const data = await api("/api/pools?limit=100");
-  const days = data.pools.filter((p) => p.kept);
-  $("#book-pool").replaceChildren(...days.map((p) => new Option(
-    `${p.created_at.replace("T", " ").slice(0, 16)}: ${p.kept} saved` +
-      (p.built_issue_id ? `, already in book #${p.built_issue_id}` : ""),
-    p.id,
-  )));
-  if (!days.length) $("#book-pool").append(new Option("Nothing saved yet", ""));
-  $("#book-build").disabled = !days.length;
+async function loadBook() {
+  const { waiting, published } = await api("/api/book");
+  const again = $("#book-again");
+  $("#book-count").textContent = waiting === 0
+    ? "No new saved stories."
+    : `${waiting} saved ${waiting === 1 ? "story" : "stories"} for the next book.`;
+  $("#book-again-row").hidden = !published;
+  $("#book-again-text").textContent = `Also repeat ${published} already in a book`;
+  if (!published) again.checked = false;
+  const ready = () => { $("#book-build").disabled = !waiting && !again.checked; };
+  again.onchange = ready;
+  ready();
 }
 
 $("#book").addEventListener("toggle", () => {
-  if ($("#book").open) loadBookDays().catch(feedError);
+  if ($("#book").open) loadBook().catch(feedError);
 });
+
+function builtMessage(res) {
+  const parts = [`Built a book with ${res.stories} ${res.stories === 1 ? "story" : "stories"}.`];
+  if (res.previews) parts.push(`${res.previews} only as a preview.`);
+  if (res.left_out.length) parts.push(`Left out, still saved: ${res.left_out.join("; ")}.`);
+  parts.push("Find it under Menu, Issue.");
+  return parts.join(" ");
+}
 
 $("#book-build").onclick = async () => {
   const status = $("#feed-status");
@@ -426,13 +436,15 @@ $("#book-build").onclick = async () => {
   button.disabled = true;
   try {
     setStatus(status, "Building the book… this can take a few minutes.", true);
-    const res = await api(`/api/pools/${$("#book-pool").value}/build`, {
+    const res = await api("/api/book/build", {
       method: "POST",
-      body: JSON.stringify({ deliver: true }),
+      body: JSON.stringify({ include_published: $("#book-again").checked }),
     });
     forgetPage("issue");
-    await loadBookDays();
-    setStatus(status, `Built ${res.epub_name}. Find it under Menu, Issue.`, true);
+    $("#book-again").checked = false;
+    await loadBook();
+    await loadFeed();
+    setStatus(status, builtMessage(res), true);
   } catch (e) {
     feedError(e);
     button.disabled = false;

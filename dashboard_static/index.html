@@ -55,10 +55,11 @@
       <p id="feed-status" class="status" role="status"></p>
       <details id="book">
         <summary>Make a book from saved stories</summary>
-        <div class="toolbar">
-          <select id="book-pool" aria-label="Day"></select>
-          <button id="book-build" type="button" class="primary">Build book</button>
-        </div>
+        <p id="book-count"></p>
+        <p id="book-again-row" hidden>
+          <label><input id="book-again" type="checkbox"> <span id="book-again-text"></span></label>
+        </p>
+        <button id="book-build" type="button" class="primary" disabled>Build book</button>
       </details>
       <div id="feed-list"></div>
       <button id="feed-more" type="button" hidden>Load more</button>

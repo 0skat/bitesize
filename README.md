@@ -383,7 +383,11 @@ The dashboard opens on the **feed**, which is where you read. It shows every sto
 - **All / Unread / Saved / Hidden** and the section list narrow what you see. Stories you have opened are dimmed.
 - **On a keyboard:** J / K next and previous, Enter to read, → save, ← hide, Z undo.
 - **Get new stories** fetches and screens now instead of waiting for the morning run.
-- **Make a book from saved stories** summarises one day's saved stories and publishes them. Optional: nothing else depends on it.
+- **Make a book from saved stories** summarises everything you have saved, from any day, and publishes it. Optional: nothing else depends on it.
+
+A story goes into one book. The next build leaves it out unless you tick the repeat box or pass `--include-published`; `--pool-id N` builds from one pool only. Articles you have already opened are not downloaded again.
+
+When the full text cannot be fetched, the book prints the preview under a "Preview only" note. Turn `book_include_previews` off to leave those stories out instead; they stay saved, as does anything with no text at all.
 
 Because you have already curated, a pooled build does **not** apply `min_keep_score` or `max_articles_per_issue` — your picks are the issue. Sections are still ordered by score, and the result is recorded in the Issue page like any other.
 

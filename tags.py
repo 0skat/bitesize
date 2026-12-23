@@ -111,6 +111,10 @@ def normalize_tags(art: dict, ai_item: dict | None = None) -> dict:
         if raw_tipo in TIPOS:
             tipo = raw_tipo
 
+    # We know how the text was obtained; the model only guesses from reading it.
+    if art.get("body_status") == "preview":
+        tipo = "resumo"
+
     temas: list[str] = []
     if ai_item and "temas" in ai_item:
         raw_temas = ai_item.get("temas")

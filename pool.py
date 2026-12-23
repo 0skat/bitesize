@@ -7,7 +7,8 @@ cheaper and more controllable: only what you keep gets fetched and summarised.
 
 A pool holds the screened headlines with no bodies and no summaries, so
 building one costs two AI calls. `main.py --pool` writes one, the dashboard
-picks through it, and `main.py --build` turns the keepers into an issue.
+picks through it, and `main.py --build` turns the keepers into an issue. A
+build draws on every pool, not only the newest.
 """
 
 from __future__ import annotations
@@ -66,13 +67,17 @@ def init_db() -> None:
                 published_ts INTEGER NOT NULL DEFAULT 0,
                 via TEXT NOT NULL DEFAULT '',
                 image_url TEXT NOT NULL DEFAULT '',
-                extra_snippets TEXT NOT NULL DEFAULT '[]'
+                extra_snippets TEXT NOT NULL DEFAULT '[]',
+                published_issue_id INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_pool_articles_pool
                 ON pool_articles(pool_id);
             """
         )
-        _add_missing_columns(conn)
+        if "published_issue_id" in add_missing_columns(
+            conn, "pool_articles", _ADDED_COLUMNS
+        ):
+            _mark_already_published(conn)
 
 
 # Added after the first release, so a database from before them needs an ALTER.
@@ -81,20 +86,46 @@ _ADDED_COLUMNS = {
     "via": "TEXT NOT NULL DEFAULT ''",
     "image_url": "TEXT NOT NULL DEFAULT ''",
     "extra_snippets": "TEXT NOT NULL DEFAULT '[]'",
+    # The book a story went into, 0 for none, -1 when the book was written but
+    # could not be recorded.
+    "published_issue_id": "INTEGER NOT NULL DEFAULT 0",
 }
 
 
-def _add_missing_columns(conn: sqlite3.Connection) -> None:
-    have = {r["name"] for r in conn.execute("PRAGMA table_info(pool_articles)")}
-    for name, spec in _ADDED_COLUMNS.items():
+def add_missing_columns(
+    conn: sqlite3.Connection, table: str, columns: dict[str, str]
+) -> set[str]:
+    """Add whichever of `columns` a table lacks. Returns the ones added."""
+    have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+    added = set()
+    for name, spec in columns.items():
         if name in have:
             continue
         try:
-            conn.execute(f"ALTER TABLE pool_articles ADD COLUMN {name} {spec}")
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {spec}")
+            added.add(name)
         except sqlite3.OperationalError as exc:
             # The dashboard and the morning timer can both get here first.
             if "duplicate column" not in str(exc):
                 raise
+    return added
+
+
+def _mark_already_published(conn: sqlite3.Connection) -> None:
+    """Books made before stories were marked: recover it from stored issues."""
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE name = 'issue_articles'"
+    ).fetchone():
+        return
+    conn.execute(
+        """
+        UPDATE pool_articles SET published_issue_id = COALESCE((
+            SELECT MAX(i.issue_id) FROM issue_articles i
+            WHERE TRIM(i.url) = TRIM(pool_articles.url)
+        ), 0)
+        WHERE pick = 1 AND TRIM(url) != ''
+        """
+    )
 
 
 def record_pool(candidates: list[dict]) -> int:
@@ -285,42 +316,62 @@ def set_picks(article_ids: list[int], pick: str) -> int:
         return cur.rowcount
 
 
-def picked_articles(pool_id: int) -> list[dict[str, Any]]:
-    """Kept cards as article dicts the pipeline can carry forward.
+def row_to_article(row: sqlite3.Row) -> dict[str, Any]:
+    """A stored story as an article dict the pipeline can carry forward.
 
     `content` is seeded with the RSS snippet so an article whose body fetch
     fails still has the text the feed gave us, exactly as the normal path does.
     """
+    text = " ".join([row["rss_snippet"], *json.loads(row["extra_snippets"])]).strip()
+    return {
+        "pool_article_id": row["id"],
+        "pool_id": row["pool_id"],
+        "title": row["title"],
+        "url": row["url"],
+        "source": row["source"],
+        "published": row["published"],
+        "category": row["section"],
+        "content": text,
+        "rss_snippet": text,
+        "prefilter_score": row["prefilter_score"],
+        "published_ts": row["published_ts"],
+        "via": row["via"],
+        "image_url": row["image_url"],
+    }
+
+
+def picked_articles(
+    pool_id: int, *, include_published: bool = False
+) -> list[dict[str, Any]]:
+    """One pool's kept stories, without those already in a book.
+
+    A story counts as published when any copy of its URL is, because the copy
+    offered by a later pool carries no mark of its own.
+    """
     init_db()
+    unpublished = "" if include_published else """
+        AND published_issue_id = 0
+        AND (TRIM(url) = '' OR TRIM(url) NOT IN (
+            SELECT TRIM(url) FROM pool_articles WHERE published_issue_id != 0
+        ))
+    """
     with _get_connection() as conn:
         rows = conn.execute(
-            """
-            SELECT * FROM pool_articles
-            WHERE pool_id = ? AND pick = ?
-            ORDER BY position
-            """,
+            f"SELECT * FROM pool_articles WHERE pool_id = ? AND pick = ? {unpublished} "
+            "ORDER BY position",
             (int(pool_id), KEEP),
         ).fetchall()
-    texts = [
-        " ".join([r["rss_snippet"], *json.loads(r["extra_snippets"])]).strip()
-        for r in rows
-    ]
-    return [
-        {
-            "title": r["title"],
-            "url": r["url"],
-            "source": r["source"],
-            "published": r["published"],
-            "category": r["section"],
-            "content": text,
-            "rss_snippet": text,
-            "prefilter_score": r["prefilter_score"],
-            "published_ts": r["published_ts"],
-            "via": r["via"],
-            "image_url": r["image_url"],
-        }
-        for r, text in zip(rows, texts)
-    ]
+    return [row_to_article(r) for r in rows]
+
+
+def mark_published(article_ids: list[int], issue_id: int) -> None:
+    """Record that stories went into a book, so the next one leaves them out."""
+    init_db()
+    with _get_connection() as conn:
+        conn.executemany(
+            "UPDATE pool_articles SET published_issue_id = ? WHERE id = ?",
+            [(int(issue_id) or -1, int(i)) for i in article_ids],
+        )
 
 
 def mark_built(pool_id: int, issue_id: int) -> None:

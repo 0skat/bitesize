@@ -43,6 +43,7 @@ import issues
 import articles as article_store
 import pool as pool_store
 import seen
+import stories as story_store
 import brave_news
 from kindle import send_to_kindle
 from gmail import get_gmail_threads
@@ -440,7 +441,53 @@ def fetch_bodies(articles: list[dict]) -> int:
     except Exception as exc:
         console.print(f"  [yellow]⚠  Brave context skipped: {exc}[/yellow]")
 
+    for art in articles:
+        full = len(art.get("content") or "") >= article_store.FULL_MIN_CHARS
+        # Brave returns chosen passages, however long, and not the article.
+        art["body_status"] = (
+            article_store.FULL if full and not art.get("via_context")
+            else article_store.PREVIEW
+        )
     return fetched
+
+
+def load_saved_bodies(articles: list[dict], settings) -> None:
+    """Fill in each saved story's text and `body_status`, in place.
+
+    Uses the reader's store, so a story already opened is not downloaded
+    again, and one downloaded here opens instantly afterwards.
+    """
+    # Fewer than the store's own workers, so the reader is never starved.
+    with ThreadPoolExecutor(max_workers=6) as workers:
+        opened = list(workers.map(
+            lambda art: article_store.open_article(art["pool_article_id"], retry=True),
+            articles,
+        ))
+    for art, got in zip(articles, opened):
+        art["body_status"] = got["status"] if got else article_store.PREVIEW
+        if got and got["content"]:
+            art["content"] = got["content"]
+
+    missing = [a for a in articles if a["body_status"] != article_store.FULL]
+    console.print(
+        f"[green]✓[/green]  Full text for [bold]{len(articles) - len(missing)}[/bold]"
+        f" / {len(articles)} stories"
+    )
+    try:
+        _brave_context_backfill(missing, settings)
+    except Exception as exc:  # noqa: BLE001 - a paid extra must not stop a book
+        console.print(f"  [yellow]⚠  Brave context skipped: {exc}[/yellow]")
+    for art in missing:
+        art["body_status"] = (
+            article_store.PREVIEW if art["content"] else article_store.FAILED
+        )
+
+
+def _without_previews(articles: list[dict], settings) -> list[dict]:
+    """Drop preview-only stories when `book_include_previews` is off."""
+    if settings.book_include_previews:
+        return articles
+    return [a for a in articles if a.get("body_status") != article_store.PREVIEW]
 
 
 def _brave_articles(settings) -> dict[str, list[dict]]:
@@ -588,46 +635,58 @@ def run_build(
     *,
     no_kindle: bool = False,
     no_books: bool = False,
-) -> tuple[Path, int] | None:
-    """Summarise a pool's kept articles and publish them.
+    include_published: bool = False,
+) -> dict | None:
+    """Summarise saved stories and publish them as a book.
+
+    Takes every saved story from every pool, or one pool's when `pool_id` is
+    given. Stories already in a book are left out unless `include_published`.
 
     The human has already curated, so the score threshold and the per-issue cap
     are not applied — the picks are the issue. Sections are still ordered by
     score, and the result is recorded like any other issue.
+
+    Returns path, issue_id, the number of stories and previews, and the titles
+    that could not be included; or None when there is nothing to publish.
     """
     if pool_id is None:
-        pool_id = pool_store.latest_pool_id()
-    if pool_id is None:
-        console.print(
-            "[red]Error:[/red] No pool to build. Run "
-            "[bold]./run.sh pool[/bold] first."
+        picked = story_store.saved_articles(include_published=include_published)
+    else:
+        picked = pool_store.picked_articles(
+            pool_id, include_published=include_published
         )
-        return None
-
-    picked = pool_store.picked_articles(pool_id)
     if not picked:
-        pool = pool_store.load_pool(pool_id)
-        total = pool["stored"] if pool else 0
         console.print(
-            f"[yellow]Pool #{pool_id} has no kept articles "
-            f"({total} candidates waiting).[/yellow]\n"
-            "   [dim]Save some in the dashboard's feed, then build again.[/dim]"
+            "[yellow]No saved stories are waiting for a book.[/yellow]\n"
+            "   [dim]Save some in the dashboard's feed, then build again. "
+            "--include-published repeats earlier ones.[/dim]"
         )
         return None
 
     console.print(
-        f"[cyan]Building from pool #{pool_id} — "
-        f"[bold]{len(picked)}[/bold] picked articles[/cyan]"
+        f"[cyan]Building from [bold]{len(picked)}[/bold] saved stories[/cyan]"
     )
-    fetch_bodies(picked)
+    load_saved_bodies(picked, settings)
+    # With no text at all there is only a headline, and a summary written from
+    # a headline would be invented.
+    usable = [a for a in picked if a["body_status"] != article_store.FAILED]
+    usable = _without_previews(usable, settings)
 
-    console.print()
-    console.print("[cyan]🤖  Running AI processing…[/cyan]")
-    with console.status("  Summarising your picks…"):
-        processed = process_articles(picked)
+    kept: list[dict] = []
+    if usable:
+        console.print()
+        console.print("[cyan]🤖  Running AI processing…[/cyan]")
+        with console.status("  Summarising your picks…"):
+            processed = process_articles(usable)
+        kept, dropped = filter_headline_only(processed)
+        _log_headline_drops(dropped)
 
-    kept, dropped = filter_headline_only(processed)
-    _log_headline_drops(dropped)
+    kept_ids = [a["pool_article_id"] for a in kept]
+    left_out = [a["title"] for a in picked if a["pool_article_id"] not in kept_ids]
+    if left_out:
+        console.print(f"  [yellow]⚠  left out {len(left_out)}, still saved:[/yellow]")
+        for title in left_out:
+            console.print(f"     · {title}", style="dim", markup=False)
     if not kept:
         console.print("[yellow]No readable articles among your picks.[/yellow]")
         return None
@@ -646,11 +705,20 @@ def run_build(
     result = assemble_and_deliver(
         sections, [], [], settings, no_kindle=no_kindle, no_books=no_books
     )
-    if result:
-        _out, issue_id = result
-        if issue_id:
-            pool_store.mark_built(pool_id, issue_id)
-    return result
+    if not result:
+        return None
+    out_path, issue_id = result
+    pool_store.mark_published(kept_ids, issue_id)
+    if issue_id:
+        for pid in {a["pool_id"] for a in kept}:
+            pool_store.mark_built(pid, issue_id)
+    return {
+        "path": out_path,
+        "issue_id": issue_id,
+        "stories": len(kept),
+        "previews": sum(a["body_status"] == article_store.PREVIEW for a in kept),
+        "left_out": left_out,
+    }
 
 
 def main() -> None:
@@ -668,13 +736,18 @@ def main() -> None:
     parser.add_argument(
         "--build",
         action="store_true",
-        help="Summarise the articles kept in a pool and publish them",
+        help="Summarise the saved stories and publish them",
     )
     parser.add_argument(
         "--pool-id",
         type=int,
         default=None,
-        help="Which pool to build (default: the newest)",
+        help="Build one pool only (default: saved stories from every pool)",
+    )
+    parser.add_argument(
+        "--include-published",
+        action="store_true",
+        help="With --build, repeat stories that are already in a book",
     )
     parser.add_argument(
         "--no-kindle",
@@ -717,6 +790,7 @@ def main() -> None:
         run_build(
             args.pool_id, settings,
             no_kindle=args.no_kindle, no_books=args.no_books,
+            include_published=args.include_published,
         )
         return
 
@@ -783,7 +857,9 @@ def main() -> None:
         console.print()
         console.print("[cyan]🤖  Running AI processing…[/cyan]")
 
-        flat_articles = [art for arts in raw_sections.values() for art in arts]
+        flat_articles = _without_previews(
+            [art for arts in raw_sections.values() for art in arts], settings
+        )
 
         with console.status("  Filtering and summarising articles…"):
             processed_flat = process_articles(flat_articles)

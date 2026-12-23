@@ -25,6 +25,7 @@ const BOOL_KEYS = new Set([
   "brave_enabled",
   "paywall_mirrors_enabled",
   "brave_context_enabled",
+  "book_include_previews",
 ]);
 
 function isBoolSetting(key, value) {
@@ -404,7 +405,8 @@ function articleRow(art) {
   }
   const meta = document.createElement("div");
   meta.className = "art-meta";
-  const bits = [art.source, art.published, art.tipo, (art.temas || []).join(", ")];
+  const bits = [art.source, art.published,
+    art.body_status === "preview" ? "preview only" : "", art.tipo, (art.temas || []).join(", ")];
   meta.textContent = bits.filter(Boolean).join(" · ");
   const sum = document.createElement("div");
   sum.className = "art-summary";

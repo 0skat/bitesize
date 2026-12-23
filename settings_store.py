@@ -125,6 +125,9 @@ SETTINGS_DEFAULTS: dict[str, tuple[str, str, Any]] = {
     "top_picks_on_cover": ("epub", "int", 6),
     # Keep only the newest N EPUBs in output/. 0 keeps every issue forever.
     "output_keep_issues": ("epub", "int", 0),
+    # A story whose full text could not be fetched goes in the book labelled
+    # as a preview. Off leaves it out instead.
+    "book_include_previews": ("epub", "bool", True),
     "kindle_email": ("kindle", "str", ""),
     "smtp_user": ("kindle", "str", ""),
     "smtp_password": ("kindle", "str", ""),
@@ -202,6 +205,7 @@ class Settings:
     index_entries_per_page: int = 10
     top_picks_on_cover: int = 6
     output_keep_issues: int = 0
+    book_include_previews: bool = True
     kindle_email: str = ""
     smtp_user: str = ""
     smtp_password: str = ""

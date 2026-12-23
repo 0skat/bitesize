@@ -238,6 +238,12 @@ a.index-entry-link .index-meta { color: #777; }
   margin: 0 0 0.55em 0;
   letter-spacing: 0.02em;
 }
+.preview-only {
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 0.8em;
+  font-weight: bold;
+  margin: 0 0 1em 0;
+}
 .index-relevance {
   font-size: 0.68em;
   font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -552,6 +558,9 @@ def _article_body_html(art: dict) -> str:
             f'<p class="summary-meta-line">{_e(tag_line)}</p>'
             f"</div>"
         )
+
+    if art.get("body_status") == "preview":
+        parts.append(f'<p class="preview-only">{_e(epub_label("preview_only"))}</p>')
 
     if len(body) >= get_settings().min_body_chars:
         parts.append(f'<div class="article-body">{_body_paragraphs(body)}</div>')

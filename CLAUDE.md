@@ -46,9 +46,9 @@ On Linux (the Raspberry Pi), `scripts/install-linux-systemd.sh` installs the twi
 
 - `--all` — the whole pipeline unattended (upstream behaviour).
 - `--pool` — phase one only: `fetch_and_screen` → `pool.record_pool`. No downloads, no book.
-- `--build` — phase two: `pool.picked_articles` → `fetch_bodies` → `process_articles` → `assemble_and_deliver`. A pooled build deliberately skips `_apply_interest_filter`; the human already curated.
+- `--build` — phase two: `stories.saved_articles` (every pool; `--pool-id` for one) → `load_saved_bodies` → `process_articles` → `assemble_and_deliver`. A pooled build deliberately skips `_apply_interest_filter`; the human already curated.
 
-The three phases are `fetch_and_screen`, `fetch_bodies` and `assemble_and_deliver`, shared by all modes. The daily LaunchAgent runs `--pool`, so nothing publishes until someone picks.
+`fetch_and_screen` and `assemble_and_deliver` are shared by all modes. Bodies come from `fetch_bodies` in `--all` and from the reader's store (`articles.py`) in `--build`; both set `body_status`. The daily LaunchAgent runs `--pool`, so nothing publishes until someone picks.
 
 Full pipeline:
 

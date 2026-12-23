@@ -28,17 +28,19 @@ _VIEW_SQL = {
 # `state` comes from the newest copy anyone decided on.
 _STORIES = """
     WITH copies AS (
-        SELECT id, pick,
+        SELECT id, pick, published_issue_id,
                CASE WHEN TRIM(url) = '' THEN 'row:' || id ELSE TRIM(url) END AS key
         FROM pool_articles
     ), grouped AS (
         SELECT key, MIN(id) AS first_id,
-               MAX(CASE WHEN pick != 0 THEN id END) AS decided_id
+               MAX(CASE WHEN pick != 0 THEN id END) AS decided_id,
+               MAX(published_issue_id != 0) AS in_book
         FROM copies GROUP BY key
     ), stories AS (
         SELECT a.*, p.created_at,
                COALESCE(d.pick, 0) AS state,
-               r.url IS NOT NULL AS is_read
+               r.url IS NOT NULL AS is_read,
+               g.in_book
         FROM grouped g
         JOIN pool_articles a ON a.id = g.first_id
         JOIN pools p ON p.id = a.pool_id
@@ -71,6 +73,7 @@ def _to_story(row) -> dict[str, Any]:
         **pool_store.row_to_card(row),
         "pick": pool_store.pick_name(row["state"]),
         "read": bool(row["is_read"]),
+        "in_book": bool(row["in_book"]),
         "day": row["created_at"][:10],
     }
 
@@ -150,6 +153,32 @@ def set_state(article_id: int, pick: str) -> bool:
             "UPDATE pool_articles SET pick = ? WHERE id = ?", (value, row["id"])
         )
     return True
+
+
+def saved_articles(*, include_published: bool = False) -> list[dict[str, Any]]:
+    """Every saved story, from every pool, as articles ready to build.
+
+    Stories already in a book are left out unless asked for.
+    """
+    init_db()
+    unpublished = "" if include_published else "AND NOT in_book"
+    with _get_connection() as conn:
+        rows = conn.execute(
+            f"{_STORIES} SELECT * FROM stories WHERE state = 1 {unpublished} "
+            "ORDER BY pool_id DESC, position, id"
+        ).fetchall()
+    return [pool_store.row_to_article(r) for r in rows]
+
+
+def saved_counts() -> dict[str, int]:
+    """How many saved stories the next book would hold, and how many had theirs."""
+    init_db()
+    with _get_connection() as conn:
+        row = conn.execute(
+            f"{_STORIES} SELECT COUNT(*) AS saved, COALESCE(SUM(in_book), 0) AS published "
+            "FROM stories WHERE state = 1"
+        ).fetchone()
+    return {"waiting": row["saved"] - row["published"], "published": row["published"]}
 
 
 def mark_read(article_id: int) -> None:
