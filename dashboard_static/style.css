@@ -169,6 +169,8 @@ button {
   font: inherit;
 }
 
+button:disabled { opacity: 0.5; cursor: default; }
+
 button.primary {
   background: var(--accent);
   color: white;
