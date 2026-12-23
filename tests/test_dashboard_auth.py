@@ -123,6 +123,10 @@ def test_token_field_is_not_a_password_input():
     field = html[html.index('id="dashboard-token"') - 40 :][:400]
     assert 'type="text"' in field
     assert 'autocomplete="off"' in field
+    # Same for the prompt shown when a change is refused.
+    entry = html[html.index('id="token-entry"') - 40 :][:200]
+    assert 'type="text"' in entry
+    assert 'autocomplete="off"' in entry
 
 
 def test_the_hidden_attribute_beats_the_stylesheet():

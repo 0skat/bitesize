@@ -96,6 +96,7 @@ def load_feed(
         params += [-pool_id, position, article_id]
 
     with _get_connection() as conn:
+        first_run = not conn.execute("SELECT 1 FROM pool_articles LIMIT 1").fetchone()
         rows = conn.execute(
             f"{_STORIES} SELECT * FROM stories WHERE {' AND '.join(where)} "
             "ORDER BY pool_id DESC, position, id LIMIT ?",
@@ -118,6 +119,7 @@ def load_feed(
             f"{last['pool_id']}.{last['position']}.{last['id']}" if last else ""
         ),
         "sections": sections,
+        "first_run": first_run,
         # Days are in this machine's time, so the browser needs its idea of today.
         "today": datetime.now().strftime("%Y-%m-%d"),
     }

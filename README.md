@@ -32,7 +32,7 @@ Upstream is an unattended Mac pipeline that publishes whatever it ranks highest.
 | --- | --- | --- |
 | **Relevance** | general newsworthiness, scored relative to each batch of 20 | [absolute fit to interests you describe in prose](#reading-what-you-actually-care-about), with a keep threshold, a per-issue cap and per-section floors |
 | **The run** | one pass: screen → fetch → summarize → publish | [two passes](#picking-the-days-stories-yourself) — a morning **pool** of headlines, then a build of only what you kept, so nothing is fetched or summarized until you pick |
-| **Picking** | — | read a feed on a phone or tablet and save what you like; an **Issue** tab [prunes a published book and rebuilds it](#reviewing-what-a-run-picked) with no AI calls |
+| **Picking** | — | read a feed on a phone or tablet and save what you like; an **Issue** page [prunes a published book and rebuilds it](#reviewing-what-a-run-picked) with no AI calls |
 | **Access** | loopback, bearer token for writes | [password auth](#reaching-the-dashboard-from-a-tablet) that closes reads too, published over Tailscale with HTTPS |
 | **Host** | macOS, LaunchAgent at 07:45 | macOS **or** [an always-on Linux box](#running-on-a-raspberry-pi-linux), with systemd units and a deploy script that tests on the target and rolls back |
 | **Delivery** | Kindle email, iCloud Books | same, plus **Download EPUB** from the dashboard, because iCloud Books is macOS-only |
@@ -78,13 +78,13 @@ cp .env.example .env
 python dashboard.py          # http://127.0.0.1:8765
 ```
 
-Open the dashboard, add feeds, pick an AI backend, and paste the write-API token from `data/dashboard.token` (created on first run if `DASHBOARD_TOKEN` is unset):
+Open the dashboard. Under **Menu**, add feeds in Sources, then pick an AI backend in Settings and paste the write token there. The token is in `data/dashboard.token` (created on first run if `DASHBOARD_TOKEN` is unset):
 
 ```bash
 cat data/dashboard.token
 ```
 
-The field reports **"Write token accepted"** or **"Token rejected"** as soon as you paste, so a stale or mistyped token is obvious before you click something destructive. GET reads stay open on localhost; every save, delete and rebuild needs the token, and without it they fail with 401.
+If you skip the token, the dashboard asks for it the first time you change something or open an article. The field reports **"Write token accepted"** or **"Token rejected"** as soon as you paste, so a stale or mistyped token is obvious before you click something destructive. GET reads stay open on localhost; every save, delete and rebuild needs the token, and the API answers 401 without it.
 
 > [!TIP]
 > The field is deliberately a plain text input, not a password one — browsers autofill saved passwords into password fields on `localhost`, which silently replaces the token with something that looks right and 401s on every write.
@@ -376,7 +376,7 @@ So a run splits in two.
 
 `pool` downloads no articles and writes no book. `build` only touches what you picked. On a 47-feed setup that measured **2 calls / $0.05** for the pool and **1 call / $0.02** for a six-article build — against $0.157 for the fully automatic run.
 
-The **Feed** tab is where you read. It shows every stored pool as one list, newest day first, with each story once:
+The dashboard opens on the **feed**, which is where you read. It shows every stored pool as one list, newest day first, with each story once:
 
 - **Tap** a story to read the full article in the app. If the site will not give it up you get the preview, labelled as one, with a link to the original.
 - **Save** keeps a story, even after its pool is pruned. **Hide** takes it out of the feed for good, including when a feed offers it again. Either can be undone.
@@ -385,7 +385,7 @@ The **Feed** tab is where you read. It shows every stored pool as one list, newe
 - **Get new stories** fetches and screens now instead of waiting for the morning run.
 - **Make a book from saved stories** summarises one day's saved stories and publishes them. Optional: nothing else depends on it.
 
-Because you have already curated, a pooled build does **not** apply `min_keep_score` or `max_articles_per_issue` — your picks are the issue. Sections are still ordered by score, and the result is recorded in the Issue tab like any other.
+Because you have already curated, a pooled build does **not** apply `min_keep_score` or `max_articles_per_issue` — your picks are the issue. Sections are still ordered by score, and the result is recorded in the Issue page like any other.
 
 > [!IMPORTANT]
 > `--pool` publishes nothing. The daily LaunchAgent now builds a pool and stops, so an unattended morning costs two AI calls and produces no book until you pick. If you would rather it publish on its own, run `--all` instead, which is the original behaviour and still fully supported.
@@ -396,7 +396,7 @@ The dashboard stays bound to `127.0.0.1`. To pick from a tablet, reach it over T
 
 A run's article list only ever lived in memory, so once the EPUB was written there was no record of what had been chosen and no way to drop a story without regenerating the digest and paying for the AI again.
 
-Each run now records its picks to SQLite, and the dashboard's **Issue** tab edits them in place: pick a run, untick anything unwanted (or **Drop section** for a whole one), then **Rebuild EPUB**. The rebuild writes the book again without the dropped stories and re-copies it to Books.
+Each run now records its picks to SQLite, and the dashboard's **Issue** page edits them in place: pick a run, untick anything unwanted (or **Drop section** for a whole one), then **Rebuild EPUB**. The rebuild writes the book again without the dropped stories and re-copies it to Books.
 
 **A rebuild costs no AI calls.** Summaries, tags and scores are already stored, and covers use the non-AI fallback layout.
 
@@ -466,7 +466,7 @@ Skip with `--no-kindle` or by turning off Kindle delivery in Settings.
 
 On by default. The EPUB is copied into the Mac Books folder so it can sync to iPhone/iPad. Skip with `--no-books`. If auto-detection fails, set `icloud_books_dir` in the dashboard.
 
-iCloud Books exists only on macOS. On a Linux host, open the dashboard's **Issue** tab on the phone and tap **Download EPUB** instead; Safari offers to open it in Books. The file is served from `output/` by name (`epub_download.py`), so it keeps working after the repo moves between machines.
+iCloud Books exists only on macOS. On a Linux host, open the dashboard's **Issue** page on the phone and tap **Download EPUB** instead; Safari offers to open it in Books. The file is served from `output/` by name (`epub_download.py`), so it keeps working after the repo moves between machines.
 
 ### Gmail and Calendar
 
@@ -552,14 +552,16 @@ To ship later changes from the Mac: `scripts/deploy-to-pi.sh`. It sends the code
 
 Dashboard: `./run.sh dashboard` → http://127.0.0.1:8765 locally, or the `https://…ts.net` URL from [Reaching the dashboard from a tablet](#reaching-the-dashboard-from-a-tablet).
 
-| Tab | What it is for |
-| --- | --- |
-| Settings | AI, language, delivery, integrations |
-| Sources | Categories and feeds |
-| Feed | Read stories from recent days, save or hide them, build a book from the saved ones |
-| Issue | What the last runs picked; drop stories and rebuild |
-| Preview | Live headlines (five at first, then show more) |
-| Kindle | Delivery status |
+It opens on the feed; everything else is under **Menu**. Each page has its own address, so reload, back and bookmarks work. Colours follow the device's light or dark setting.
+
+| Page | Address | What it is for |
+| --- | --- | --- |
+| Feed | `#/`, `#/unread`, `#/saved`, `#/hidden` | Read stories from recent days, save or hide them, build a book from the saved ones |
+| Issue | `#/issue` | What the last runs picked; drop stories and rebuild |
+| Preview | `#/preview` | Live headlines (five at first, then show more) |
+| Sources | `#/sources` | Categories and feeds |
+| Kindle | `#/kindle` | Kindle address, mail server and a test email |
+| Settings | `#/settings` | AI, language, delivery, integrations, write token |
 
 ## Troubleshooting
 

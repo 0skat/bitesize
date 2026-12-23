@@ -7,15 +7,33 @@
   --accent: #2563eb;
   --accent-hover: #1d4ed8;
   --danger: #dc2626;
+  --link: #2563eb;
+  --ok: #047857;
   --radius: 10px;
   --shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  color-scheme: light dark;
+}
+
+/* Follows the device. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12141a;
+    --card: #1c1f27;
+    --text: #e6e8ee;
+    --muted: #9aa2b1;
+    --border: #323744;
+    --danger: #f87171;
+    --link: #8ab4ff;
+    --ok: #34d399;
+    --shadow: none;
+  }
 }
 
 * { box-sizing: border-box; }
 
 /* The UA stylesheet's `[hidden] { display: none }` loses to any author rule
-   that sets `display`, so `.gate` (display: grid) and `.token-field`
-   (.field, display: grid) stayed visible however the JS toggled them — the
+   that sets `display`, so `.gate` (display: grid) and
+   others stayed visible however the JS toggled them — the
    login overlay sat on top of the dashboard after a successful login and
    swallowed every click. Make the attribute win everywhere instead of
    patching each class. */
@@ -29,55 +47,68 @@ body {
   line-height: 1.5;
 }
 
-header, main, footer {
+main {
   max-width: 920px;
   margin: 0 auto;
-  padding: 1.5rem;
+  padding: 1rem 1.5rem 3rem;
 }
 
-header h1 { margin: 0; font-size: 1.75rem; }
-.subtitle { color: var(--muted); margin: 0.25rem 0 0.75rem; }
+a { color: var(--link); }
 
-.token-field {
-  margin-top: 0.75rem;
-  max-width: 420px;
-}
+/* ── Top bar and menu ─────────────────────────────────────────────────────── */
 
-.token-field label {
-  display: block;
-  font-size: 0.85rem;
-  color: var(--muted);
-  margin-bottom: 0.25rem;
-}
-
-.token-field input {
-  width: 100%;
-}
-
-.tabs {
-  overflow-x: auto;             /* scroll the tabs, not the page */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
   display: flex;
-  gap: 0.5rem;
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 0 1.5rem;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.55rem max(1.5rem, calc((100% - 920px) / 2 + 1.5rem));
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
 }
+.topbar h1 { margin: 0; font-size: 1.25rem; }
+#home { padding: 0.5rem 0; text-decoration: none; }
+#menu-button { margin-left: auto; min-height: 2.5rem; }
 
-.tab {
-  flex-shrink: 0;
-  border: 1px solid var(--border);
+.menu {
+  position: absolute;
+  top: 100%;
+  right: max(1rem, calc((100% - 920px) / 2 + 1.5rem));
+  min-width: 13rem;
+  padding: 0.4rem;
   background: var(--card);
-  padding: 0.6rem 1.2rem;
-  border-radius: var(--radius) var(--radius) 0 0;
-  cursor: pointer;
-  font-size: 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
+.menu a, .menu button {
+  display: block;
+  width: 100%;
+  padding: 0.65rem 0.8rem;
+  border: none;
+  border-radius: 6px;
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+}
+.menu a:hover, .menu button:hover { background: var(--bg); }
+.menu a[aria-current] { background: var(--accent); color: #fff; }
+.menu button { border-top: 1px solid var(--border); border-radius: 0 0 6px 6px; margin-top: 0.3rem; }
 
-.tab.active {
-  background: var(--accent);
-  color: white;
-  border-color: var(--accent);
+.token-dialog {
+  width: min(26rem, calc(100% - 2rem));
+  padding: 1.4rem;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
+.token-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+.token-dialog h2 { margin: 0; font-size: 1.15rem; }
+.token-dialog p { overflow-wrap: anywhere; }
+.token-dialog .actions { margin: 0; }
 
 .panel { display: none; }
 .panel.active { display: block; }
@@ -115,6 +146,8 @@ input[type="email"],
 input[type="password"],
 input[type="number"],
 textarea {
+  color: var(--text);
+  background: var(--card);
   width: 100%;
   padding: 0.45rem 0.6rem;
   border: 1px solid var(--border);
@@ -127,6 +160,7 @@ textarea { resize: vertical; line-height: 1.4; }
 input[type="checkbox"] { width: 1.1rem; height: 1.1rem; }
 
 button {
+  color: var(--text);
   border: 1px solid var(--border);
   background: var(--card);
   padding: 0.45rem 0.9rem;
@@ -142,7 +176,7 @@ button.primary {
 }
 
 button.primary:hover { background: var(--accent-hover); }
-button.danger { color: var(--danger); border-color: #fecaca; }
+button.danger { color: var(--danger); border-color: currentColor; }
 
 /* A download link that sits in a toolbar beside buttons. */
 a.button-link {
@@ -192,7 +226,7 @@ a.button-link {
   color: var(--muted);
 }
 
-.status.ok { color: #059669; }
+.status.ok { color: var(--ok); }
 .status.err { color: var(--danger); }
 
 .preview-intro {
@@ -241,13 +275,6 @@ a.button-link {
 
 .preview-error { color: var(--danger); font-size: 0.9rem; }
 .preview-empty { color: var(--muted); font-size: 0.9rem; }
-
-footer {
-  color: var(--muted);
-  font-size: 0.85rem;
-  border-top: 1px solid var(--border);
-  margin-top: 2rem;
-}
 
 /* ── Issue review ────────────────────────────────────────────────────────── */
 
@@ -323,8 +350,13 @@ footer {
 }
 
 @media (max-width: 640px) {
+  main { padding: 0.8rem 1rem 3rem; }
+  .topbar { padding-left: 1rem; padding-right: 1rem; }
+  select { max-width: 100%; }
   .field { grid-template-columns: 1fr; }
-  .feed-row, .feed-add { grid-template-columns: 1fr; }
+  .feed-add { grid-template-columns: 1fr; }
+  .feed-row { grid-template-columns: auto 1fr auto; margin-bottom: 1.25rem; }
+  .feed-row input[type="text"] { grid-column: 1 / -1; }
   .art-row { grid-template-columns: auto 2.2rem 1fr; }
   .sec-head { flex-wrap: wrap; }
 }
@@ -349,7 +381,7 @@ footer {
 .feed-views button { border: none; border-radius: 0; }
 .feed-views button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .feed-bar select { flex: 1 1 9rem; min-width: 0; max-width: 16rem; }
-#panel-feed select {
+select {
   padding: 0.5rem 0.7rem;
   font: inherit;
   color: var(--text);
@@ -376,6 +408,7 @@ footer {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+.story { scroll-margin: 4.5rem 0 1rem; }      /* clear of the top bar */
 .story.current { outline: 2px solid var(--accent); outline-offset: 1px; }
 .story-text { min-width: 0; }
 .story-meta { margin: 0; color: var(--muted); font-size: 0.8rem; }
@@ -401,6 +434,8 @@ footer {
 .save-btn[aria-pressed="true"] { background: #15803d; color: #fff; border-color: #15803d; }
 
 .feed-empty { padding: 2.5rem 1rem; text-align: center; color: var(--muted); }
+.feed-empty h2 { margin: 0; color: var(--text); font-size: 1.25rem; }
+.feed-empty a { display: inline-block; padding: 0.6rem 1rem; }
 #feed-more { display: block; margin: 1rem auto; }
 .feed-hint { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.78rem; }
 @media (hover: none) { .feed-hint { display: none; } }
@@ -459,7 +494,7 @@ html:has(.reader[open]) { overflow: hidden; }
   border-bottom: 1px solid var(--border);
 }
 .reader-actions { display: flex; align-items: center; gap: 1rem; }
-.reader-bar a { color: var(--accent); font-size: 0.9rem; padding: 0.5rem 0; }
+.reader-bar a { color: var(--link); font-size: 0.9rem; padding: 0.5rem 0; }
 
 .reader-page {
   max-width: 42rem;
@@ -517,13 +552,3 @@ html:has(.reader[open]) { overflow: hidden; }
 .gate-note { margin: 0; color: var(--muted); font-size: 0.9rem; }
 .gate-hint { margin: 0.9rem 0 0; color: var(--muted); font-size: 0.78rem; }
 .gate-hint code { background: var(--bg); padding: 0.1rem 0.3rem; border-radius: 4px; }
-
-.link-btn {
-  background: none;
-  border: none;
-  color: var(--muted);
-  padding: 0;
-  font-size: 0.85rem;
-  text-decoration: underline;
-  cursor: pointer;
-}

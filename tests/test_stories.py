@@ -58,6 +58,14 @@ def test_stories_without_a_url_are_not_merged(isolated_store):
 def test_empty_feed(isolated_store):
     feed = stories.load_feed()
     assert (feed["stories"], feed["next_cursor"], feed["sections"]) == ([], "", [])
+    assert feed["first_run"]
+
+
+def test_a_feed_with_everything_hidden_is_not_a_first_run(isolated_store):
+    _pool("a")
+    stories.set_state(_id("a"), "skip")
+    feed = stories.load_feed()
+    assert (feed["stories"], feed["first_run"]) == ([], False)
 
 
 def test_pages_cover_everything_even_when_stories_are_hidden_between(isolated_store):
@@ -185,3 +193,18 @@ def test_feed_script_never_inserts_html(client):
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
         assert sink not in js
     assert "webUrl(story.image_url)" in js
+
+
+def test_every_page_is_in_the_menu_and_starts_on_the_feed(client):
+    """Pages are matched by name across three places; a typo strands one."""
+    import re
+
+    html = client.get("/").get_data(as_text=True)
+    js = client.get("/views.js").get_data(as_text=True)
+    panels = re.findall(r'id="panel-(\w+)"', html)
+    pages = re.findall(r"^  (\w+): \{ title:", js, re.M)
+    assert set(pages) | {"feed"} == set(panels)
+    for name in pages:
+        assert f'href="#/{name}" data-page="{name}"' in html
+        assert f'id="{name}-status"' in html
+    assert re.findall(r'id="panel-(\w+)" class="panel active"', html) == ["feed"]
