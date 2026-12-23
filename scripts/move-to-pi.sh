@@ -166,5 +166,5 @@ One thing left — log the claude CLI in on the Pi, once:
   ssh -t ${HOST} '~/.local/bin/claude'     # follow the login link, then /exit
 
 Test a run any time:  ssh -t ${HOST} 'sudo systemctl start bitesize-digest'
-On the phone: open ${URL}, Issue tab, Download EPUB, then Open in Books.
+On the phone: open ${URL}, Menu, Issue, Download EPUB, then Open in Books.
 EOF

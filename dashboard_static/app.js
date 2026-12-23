@@ -61,6 +61,9 @@ function authHeaders() {
 function $(sel) { return document.querySelector(sel); }
 function $$(sel) { return [...document.querySelectorAll(sel)]; }
 
+let passwordMode = false;     // set by startDashboard
+let tokenPrompt = null;       // several refused requests share one prompt
+
 async function api(path, opts = {}) {
   const r = await fetch(path, {
     headers: authHeaders(),
@@ -70,11 +73,12 @@ async function api(path, opts = {}) {
     ? await r.json()
     : null;
   if (r.status === 401) {
-    throw new Error(
-      dashboardToken()
-        ? "Token rejected — check it against data/dashboard.token."
-        : "This change needs the write token. Paste it in the field at the top of the page (it is in data/dashboard.token).",
-    );
+    if (passwordMode) {
+      showGate(true);
+      throw new Error("You have been logged out. Log in again.");
+    }
+    if (await askForToken()) return api(path, opts);
+    throw new Error("Nothing was changed: this needs the write token.");
   }
   if (!r.ok) throw new Error(data?.error || data?.message || r.statusText);
   return data;
@@ -300,8 +304,10 @@ function renderSources(data) {
     const addRow = document.createElement("div");
     addRow.className = "feed-add";
     const newName = document.createElement("input");
+    newName.type = "text";
     newName.placeholder = "Feed name";
     const newUrl = document.createElement("input");
+    newUrl.type = "text";
     newUrl.placeholder = "RSS URL";
     const addBtn = document.createElement("button");
     addBtn.textContent = "Add feed";
@@ -329,8 +335,6 @@ async function refreshSources() {
   renderSources(data);
 }
 
-let previewLoaded = false;
-let issuesLoaded = false;
 let currentIssue = null;
 
 // ── Issue review ────────────────────────────────────────────────────────────
@@ -490,25 +494,6 @@ async function toggleArticles(ids, excluded) {
   }
 }
 
-
-
-$$(".tab").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    $$(".tab").forEach((b) => b.classList.remove("active"));
-    $$(".panel").forEach((p) => p.classList.remove("active"));
-    btn.classList.add("active");
-    $(`#panel-${btn.dataset.tab}`).classList.add("active");
-    if (btn.dataset.tab === "preview" && !previewLoaded) {
-      previewLoaded = true;
-      loadPreview();
-    }
-    if (btn.dataset.tab === "issue" && !issuesLoaded) {
-      issuesLoaded = true;
-      loadIssueList().catch((e) => setStatus($("#issue-status"), e.message, false));
-    }
-  });
-});
-
 $("#save-settings").onclick = () =>
   saveSettings($("#panel-settings"), $("#settings-status"));
 
@@ -641,6 +626,42 @@ $("#refresh-preview").onclick = loadPreview;
 // A stale token in localStorage, or one a password manager autofilled over,
 // used to fail only at the moment of a write — and a DELETE that 401s looks
 // like a broken API rather than a bad token. Check it up front instead.
+// Ask for the write token when a change was refused. Resolves true once the
+// server has accepted one, false if the prompt was dismissed.
+function askForToken() {
+  tokenPrompt ??= new Promise((resolve) => {
+    const dialog = $("#token-dialog");
+    const status = $("#token-entry-status");
+    let accepted = false;
+    $("#token-entry").value = "";
+    setStatus(status, dashboardToken() ? "The saved token was rejected." : "", false);
+    $("#token-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const token = $("#token-entry").value.trim();
+      try {
+        const r = await fetch("/api/auth/check", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!r.ok) throw new Error("That token was rejected.");
+        localStorage.setItem(TOKEN_KEY, token);
+        $("#dashboard-token").value = token;
+        verifyToken();
+        accepted = true;
+        dialog.close();
+      } catch (err) {
+        setStatus(status, err.message, false);
+      }
+    };
+    $("#token-cancel").onclick = () => dialog.close();
+    dialog.onclose = () => {
+      tokenPrompt = null;
+      resolve(accepted);
+    };
+    dialog.showModal();
+  });
+  return tokenPrompt;
+}
+
 async function verifyToken() {
   const status = $("#token-status");
   if (!status) return;
@@ -731,14 +752,14 @@ function showGate(show) {
   const shell = $("#app-shell");
   if (gate) gate.hidden = !show;
   if (shell) shell.hidden = show;
+  if (show) reader.close();     // a modal would sit on top of the login form
 }
 
 async function startDashboard() {
   const state = await authState();
 
-  // The token field only matters in the no-password model.
-  const tokenField = $("#dashboard-token")?.closest(".token-field");
-  if (tokenField) tokenField.hidden = state.password_set;
+  passwordMode = state.password_set;
+  $("#token-card").hidden = passwordMode;     // logged in, nobody needs a token
   const logout = $("#logout");
   if (logout) logout.hidden = !state.password_set;
 
@@ -747,10 +768,7 @@ async function startDashboard() {
     return;
   }
   showGate(false);
-  loadFeed();
-  await loadSettings();
-  await refreshSources();
-  if (!state.password_set) verifyToken();
+  showPage();
 }
 
 $("#login-form")?.addEventListener("submit", async (e) => {

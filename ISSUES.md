@@ -118,7 +118,7 @@ Introduced by the README rewrite (PR #21). The described keep-threshold overlaps
 
 **Expected:** Choosing an AI backend in Settings offers the backends `ai.py` actually routes to.
 
-**Actual:** The Settings tab renders every setting generically from `/api/settings`, so `ai_backend` is a free-text box. It works — typing `claude` selects the new backend — but nothing tells you which values are valid, and a typo silently falls through to the Gemini backend (`ai.py` uses `else`, not a match on `gemini`).
+**Actual:** The Settings page renders every setting generically from `/api/settings`, so `ai_backend` is a free-text box. It works — typing `claude` selects the new backend — but nothing tells you which values are valid, and a typo silently falls through to the Gemini backend (`ai.py` uses `else`, not a match on `gemini`).
 
 Same root cause as the books-toggle issue: the dashboard has no per-key widget map beyond `BOOL_KEYS`.
 

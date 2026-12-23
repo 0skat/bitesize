@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#12141a" media="(prefers-color-scheme: dark)">
   <title>BiteSIze</title>
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -21,26 +24,20 @@
   </div>
 
   <div id="app-shell" hidden>
-  <header>
-    <h1>BiteSIze</h1>
-    <p class="subtitle">Settings dashboard — changes apply to the CLI immediately</p>
-    <div class="field token-field">
-      <label for="dashboard-token">Write API token</label>
-      <input id="dashboard-token" type="text" autocomplete="off" spellcheck="false"
-             autocapitalize="off" name="bitesize-write-token"
-             placeholder="paste from data/dashboard.token">
-      <p id="token-status" class="status"></p>
-    </div>
+  <header class="topbar">
+    <a id="home" href="#/" hidden>← Feed</a>
+    <h1 id="view-title">BiteSIze</h1>
+    <button id="menu-button" type="button" aria-expanded="false" aria-controls="menu">Menu</button>
+    <nav id="menu" class="menu" aria-label="Pages" hidden>
+      <a href="#/" data-page="feed">Feed</a>
+      <a href="#/issue" data-page="issue">Issue</a>
+      <a href="#/preview" data-page="preview">Preview</a>
+      <a href="#/sources" data-page="sources">Sources</a>
+      <a href="#/kindle" data-page="kindle">Kindle</a>
+      <a href="#/settings" data-page="settings">Settings</a>
+      <button id="logout" type="button" hidden>Log out</button>
+    </nav>
   </header>
-
-  <nav class="tabs">
-    <button class="tab active" data-tab="feed">Feed</button>
-    <button class="tab" data-tab="settings">Settings</button>
-    <button class="tab" data-tab="sources">Sources</button>
-    <button class="tab" data-tab="issue">Issue</button>
-    <button class="tab" data-tab="preview">Preview</button>
-    <button class="tab" data-tab="kindle">Kindle</button>
-  </nav>
 
   <main>
     <section id="panel-feed" class="panel active">
@@ -72,6 +69,17 @@
     </section>
 
     <section id="panel-settings" class="panel">
+      <p class="preview-intro">Changes apply to the next run, on every device.</p>
+      <div id="token-card" class="group" hidden>
+        <h2>Write token</h2>
+        <div class="field">
+          <label for="dashboard-token">Lets this browser make changes</label>
+          <input id="dashboard-token" type="text" autocomplete="off" spellcheck="false"
+                 autocapitalize="off" name="bitesize-write-token"
+                 placeholder="paste from data/dashboard.token">
+        </div>
+        <p id="token-status" class="status"></p>
+      </div>
       <div id="settings-groups"></div>
       <button id="save-settings" class="primary">Save settings</button>
       <p id="settings-status" class="status"></p>
@@ -117,11 +125,6 @@
       <p id="kindle-status" class="status"></p>
     </section>
   </main>
-
-  <footer>
-    <p>Backlog: AI summary preview, magazine covers</p>
-    <p><button id="logout" class="link-btn" hidden>Log out</button></p>
-  </footer>
   </div>
 
   <dialog id="reader" class="reader" aria-labelledby="reader-title">
@@ -143,8 +146,25 @@
     </article>
   </dialog>
 
+  <dialog id="token-dialog" class="token-dialog" aria-labelledby="token-dialog-title">
+    <form id="token-form">
+      <h2 id="token-dialog-title">Write token needed</h2>
+      <p>This browser needs the write token once. It is in
+         <code>data/dashboard.token</code> on the computer running BiteSIze.</p>
+      <label for="token-entry">Write token</label>
+      <input id="token-entry" type="text" autocomplete="off" spellcheck="false"
+             autocapitalize="off" required>
+      <p id="token-entry-status" class="status" role="status"></p>
+      <div class="actions">
+        <button type="submit" class="primary">Continue</button>
+        <button id="token-cancel" type="button">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="/app.js"></script>
   <script src="/reader.js"></script>
   <script src="/feed.js"></script>
+  <script src="/views.js"></script>
 </body>
 </html>

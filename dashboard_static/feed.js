@@ -4,6 +4,8 @@
 // ever set through textContent and checked URLs.
 
 let feedView = "all";
+let feedLoadedView = "";       // what the list shows now, "" before the first load
+let feedFirstRun = false;     // nothing has ever been fetched
 let feedSection = "";
 let feedCursor = "";
 let feedToday = "";
@@ -125,10 +127,28 @@ function renderSections(sections) {
 }
 
 function emptyMessage() {
+  if (feedSection) return `Nothing in ${feedSection} here.`;
   if (feedView === "saved") return "Nothing saved yet. Save a story to keep it here.";
   if (feedView === "hidden") return "Nothing hidden.";
   if (feedView === "unread") return "You are all caught up.";
-  return "No stories yet. Press Get new stories.";
+  return "You have hidden everything. Press Get new stories for more.";
+}
+
+function welcome() {
+  const box = el("div", "feed-empty");
+  const get = el("button", "primary", "Get stories now");
+  get.type = "button";
+  get.onclick = refreshFeed;
+  const sources = el("a", "", "Choose your sources");
+  sources.href = "#/sources";
+  const links = el("p");
+  links.append(get, sources);
+  box.append(
+    el("h2", "", "No stories yet"),
+    el("p", "", "New stories arrive every morning if the daily run is installed. You can also get some now."),
+    links,
+  );
+  return box;
 }
 
 // Day headings follow their stories: a day with nothing left showing goes too.
@@ -149,13 +169,15 @@ function tidyFeed() {
   }
   settle();
   $("#feed-list .feed-empty")?.remove();
-  if (!total && !feedCursor) $("#feed-list").append(el("p", "feed-empty", emptyMessage()));
+  if (total || feedCursor) return;
+  $("#feed-list").append(feedFirstRun ? welcome() : el("p", "feed-empty", emptyMessage()));
 }
 
 async function loadFeed({ more = false } = {}) {
   if (more && (feedLoading || !feedCursor)) return;
   const request = ++feedRequest;
   feedLoading = true;
+  if (!feedLoadedView) $("#feed-list").replaceChildren(el("p", "feed-empty", "Loading stories…"));
   try {
     const query = new URLSearchParams({
       view: feedView, section: feedSection, cursor: more ? feedCursor : "",
@@ -169,6 +191,8 @@ async function loadFeed({ more = false } = {}) {
       feedStories.clear();
       currentId = null;
     }
+    feedLoadedView = feedView;
+    feedFirstRun = page.first_run;
     feedToday = page.today;
     feedCursor = page.next_cursor;
     let day = [...list.querySelectorAll(".feed-day")].pop()?.dataset.day;
@@ -186,7 +210,9 @@ async function loadFeed({ more = false } = {}) {
     tidyFeed();
     if (!more) setStatus($("#feed-status"), "", true);
   } catch (e) {
-    if (request === feedRequest) feedError(e);
+    if (request !== feedRequest) return;
+    feedError(e);
+    if (!feedLoadedView) $("#feed-list").replaceChildren();
     return;
   } finally {
     if (request === feedRequest) feedLoading = false;
@@ -319,7 +345,7 @@ async function decideCurrent(to) {
 
 document.addEventListener("keydown", (e) => {
   if (!$("#panel-feed").classList.contains("active") || $("#app-shell").hidden) return;
-  if (readerIsOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ($("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.closest("input, textarea, select")) return;
   const action = {
     ArrowRight: () => decideCurrent("keep"),
@@ -335,12 +361,20 @@ document.addEventListener("keydown", (e) => {
 
 // ── Toolbar ─────────────────────────────────────────────────────────────────
 
+// Called on every visit to the feed. Coming back from another page keeps the
+// list and its place; only a different view loads again.
+function showFeed(view) {
+  const same = view === feedView && view === feedLoadedView;
+  feedView = view;
+  $$("#feed-views button").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.view === view)));
+  if (!same) loadFeed();
+  return same;
+}
+
 $$("#feed-views button").forEach((button) => {
   button.onclick = () => {
-    feedView = button.dataset.view;
-    $$("#feed-views button").forEach((b) =>
-      b.setAttribute("aria-pressed", String(b === button)));
-    loadFeed();
+    location.hash = button.dataset.view === "all" ? "#/" : `#/${button.dataset.view}`;
   };
 });
 
@@ -349,8 +383,9 @@ $("#feed-section").onchange = (e) => {
   loadFeed();
 };
 
-$("#feed-refresh").onclick = async () => {
+async function refreshFeed() {
   const button = $("#feed-refresh");
+  if (button.disabled) return;
   const status = $("#feed-status");
   button.disabled = true;
   try {
@@ -363,7 +398,8 @@ $("#feed-refresh").onclick = async () => {
   } finally {
     button.disabled = false;
   }
-};
+}
+$("#feed-refresh").onclick = refreshFeed;
 
 // ── Book ────────────────────────────────────────────────────────────────────
 // Still one day at a time, because a build works from one pool.
@@ -394,12 +430,11 @@ $("#book-build").onclick = async () => {
       method: "POST",
       body: JSON.stringify({ deliver: true }),
     });
+    forgetPage("issue");
     await loadBookDays();
-    setStatus(status, `Built ${res.epub_name}. It is in the Issue tab.`, true);
+    setStatus(status, `Built ${res.epub_name}. Find it under Menu, Issue.`, true);
   } catch (e) {
     feedError(e);
     button.disabled = false;
   }
 };
-
-startDashboard();
