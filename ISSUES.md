@@ -1,6 +1,6 @@
 # Issues
 
-Open problems seen in the running app. There is no GitHub issue tracker yet. Close an item here when it is no longer true.
+Open problems seen in the running app. Planned work is tracked in [GitHub issues](https://github.com/0skat/bitesize/issues). Close an item here when it is no longer true.
 
 ## The same stories were offered every morning — fixed
 
@@ -52,7 +52,7 @@ No settings were actually corrupted — the form had not been saved since those 
 
 **Expected:** On a shared machine, or behind a tunnel, settings are not readable by anything that can reach the port.
 
-**Actual:** With no password set, `GET /api/settings`, `/api/sources`, `/api/issues` and `/api/pools` are open; only writes need the Bearer token. The SMTP password is masked on GET, but everything else is plaintext.
+**Actual:** With no password set, `GET /api/settings`, `/api/sources`, `/api/issues` and `/api/pools` are open; only writes need the Bearer token. The SMTP password and the Brave API key are masked on GET, but everything else is plaintext.
 
 **Fixed** for anyone who runs `./run.sh set-password`: with a password set the dashboard fails closed on every `/api/` route, reads included, accepting a session cookie or the bearer token. Static files stay open so the login page loads. The open-read model remains the default because it is still correct for a single-user machine on loopback.
 

@@ -259,6 +259,11 @@ def init_db() -> None:
                 )
 
 
+# Never returned by the settings API, which reports only `<key>_set`. A new
+# credential setting must be added here; the dashboard follows from the flag.
+SECRET_KEYS = frozenset({"smtp_password", "brave_api_key"})
+
+
 def load_settings() -> Settings:
     init_db()
     with _get_connection() as conn:
@@ -282,8 +287,13 @@ def set_setting(key: str, value: Any) -> None:
 
 def update_settings(updates: dict[str, Any]) -> Settings:
     for key, value in updates.items():
-        if key == "smtp_password" and not str(value or "").strip():
-            continue
+        if key in SECRET_KEYS:
+            # The API never sends the stored value, so a form posts back blank
+            # for "unchanged". Clearing has to be explicit: null.
+            if value is None:
+                value = ""
+            elif not str(value).strip():
+                continue
         set_setting(key, value)
     return load_settings()
 
@@ -298,9 +308,9 @@ def settings_for_api(mask_secrets: bool = True) -> dict[str, dict[str, Any]]:
     for row in rows:
         key = row["key"]
         val = _decode_value(row["value"], row["value_type"])
-        if mask_secrets and key == "smtp_password":
+        if mask_secrets and key in SECRET_KEYS:
             grouped.setdefault(row["grp"], {})[key] = ""
-            grouped[row["grp"]]["smtp_password_set"] = bool(val)
+            grouped[row["grp"]][f"{key}_set"] = bool(val)
             continue
         grouped.setdefault(row["grp"], {})[key] = val
     return grouped

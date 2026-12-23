@@ -36,7 +36,7 @@ Do not open public issues for undisclosed vulnerabilities.
 
 ## Known sensitive surfaces
 
-- `data/bitesize.db` stores SMTP passwords — never commit this file.
+- `data/bitesize.db` stores the SMTP password and the Brave API key in plain text — never commit this file. The settings API never returns either; it reports only whether each is set (`settings_store.SECRET_KEYS`).
 - Dashboard write APIs require `DASHBOARD_TOKEN` when set; with a password set, reads require credentials too.
 - `data/dashboard_auth.json` and `data/dashboard_secret` hold the password hash and the cookie-signing key — both `0600`, both inside the gitignored `data/`.
 - Wordflow `/api/chat` is localhost-only unless `ALLOW_PUBLIC_CHAT=1`.
