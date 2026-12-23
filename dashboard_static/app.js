@@ -113,6 +113,39 @@ function inputForKey(key, value) {
   return input;
 }
 
+// The API sends secrets as "" plus a `<key>_set` flag. Blank means unchanged,
+// so removing a stored one needs its own control, which saves as null.
+function isSecretSetting(key, fields) {
+  return `${key}_set` in fields;
+}
+
+function secretInput(key, isSet) {
+  const input = inputForKey(key, "");
+  input.type = "password";
+  // Stops a browser filling the dashboard login into an API key field.
+  input.autocomplete = "new-password";
+  input.dataset.secret = "1";
+  const wrap = document.createElement("div");
+  wrap.className = "secret-field";
+  wrap.appendChild(input);
+  if (!isSet) return { input, wrap };
+
+  const clear = document.createElement("button");
+  clear.type = "button";
+  const setCleared = (on) => {
+    if (on) input.value = "";
+    input.dataset.clear = on ? "1" : "";
+    input.placeholder = on ? "Removed on save" : "•••••••• (unchanged)";
+    clear.textContent = on ? "Keep" : "Clear";
+    clear.setAttribute("aria-label", `${clear.textContent} ${key.replace(/_/g, " ")}`);
+  };
+  clear.onclick = () => setCleared(!input.dataset.clear);
+  input.addEventListener("input", () => setCleared(false));
+  setCleared(false);
+  wrap.appendChild(clear);
+  return { input, wrap };
+}
+
 function renderSettingsGroups() {
   const root = $("#settings-groups");
   root.innerHTML = "";
@@ -124,14 +157,17 @@ function renderSettingsGroups() {
     title.textContent = GROUP_LABELS[group] || group;
     card.appendChild(title);
     for (const [key, value] of Object.entries(fields)) {
+      if (key.endsWith("_set") && key.slice(0, -4) in fields) continue;
       const row = document.createElement("div");
       row.className = "field";
       const label = document.createElement("label");
       label.textContent = key.replace(/_/g, " ");
       label.htmlFor = key;
-      const input = inputForKey(key, value);
+      const { input, wrap } = isSecretSetting(key, fields)
+        ? secretInput(key, fields[`${key}_set`])
+        : { input: inputForKey(key, value) };
       input.id = key;
-      row.append(label, input);
+      row.append(label, wrap || input);
       card.appendChild(row);
     }
     root.appendChild(card);
@@ -143,17 +179,15 @@ function renderKindleFields() {
   root.innerHTML = "";
   const fields = settingsData.kindle || {};
   for (const key of KINDLE_KEYS) {
-    if (key === "smtp_password_set") continue;
     const row = document.createElement("div");
     row.className = "field";
     const label = document.createElement("label");
     label.textContent = key.replace(/_/g, " ");
-    const input = inputForKey(key, fields[key]);
-    if (key === "smtp_password" && fields.smtp_password_set && !fields[key]) {
-      input.placeholder = "•••••••• (unchanged)";
-    }
+    const { input, wrap } = isSecretSetting(key, fields)
+      ? secretInput(key, fields[`${key}_set`])
+      : { input: inputForKey(key, fields[key]) };
     input.dataset.kindle = "1";
-    row.append(label, input);
+    row.append(label, wrap || input);
     root.appendChild(row);
   }
 }
@@ -162,7 +196,8 @@ function collectInputs(container) {
   const out = {};
   container.querySelectorAll("[data-key]").forEach((el) => {
     const key = el.dataset.key;
-    if (key === "smtp_password" && !el.value.trim()) {
+    if (el.dataset.secret && !el.value.trim()) {
+      if (el.dataset.clear) out[key] = null;
       return;
     }
     out[key] = el.type === "checkbox" ? el.checked : el.value;
@@ -184,7 +219,9 @@ async function saveSettings(container, statusEl) {
       body: JSON.stringify(updates),
     });
     setStatus(statusEl, "Saved.", true);
-    renderKindleFields();
+    // Only the form just saved: redrawing the other would drop unsaved edits.
+    if (container.id === "kindle-fields") renderKindleFields();
+    else renderSettingsGroups();
   } catch (e) {
     setStatus(statusEl, e.message, false);
   }

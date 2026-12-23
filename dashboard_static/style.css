@@ -103,6 +103,9 @@ header h1 { margin: 0; font-size: 1.75rem; }
   margin-bottom: 0.6rem;
 }
 
+.secret-field { display: flex; gap: 0.5rem; }
+.secret-field input { flex: 1; min-width: 0; }
+
 .field label { font-size: 0.9rem; color: var(--muted); }
 
 input[type="text"],
