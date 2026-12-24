@@ -9,10 +9,12 @@ import pytest
 
 import articles
 import auth
+import config
 import dashboard
 import feed
 import paywall
 import pool as pool_store
+import settings_store as store
 from settings_store import _get_connection
 
 LONG = "A full paragraph of the article. " * 40
@@ -105,6 +107,63 @@ def test_failure_is_remembered_until_a_retry(story, page):
     assert articles.open_article(story)["status"] == "preview"
     assert page.calls == 1
     assert articles.open_article(story, retry=True)["status"] == "full"
+
+
+# ── Brave's excerpt when the page refuses ───────────────────────────────────
+
+
+@pytest.fixture
+def brave(isolated_store, monkeypatch):
+    """Turn the fallback on, with a fake Brave. `brave.text` is what it holds."""
+    store.init_db()
+    store.update_settings({"brave_context_enabled": True, "brave_api_key": "k"})
+    monkeypatch.setattr(config, "_settings", None)
+    monkeypatch.delenv("BRAVE_API_KEY", raising=False)
+    monkeypatch.setattr(articles, "_BRAVE_SPACING", 0)
+
+    class Brave:
+        text, asked = LONG, []
+
+    Brave.asked = []
+
+    def context(title, url, **kw):
+        Brave.asked.append((title, url))
+        return Brave.text
+
+    monkeypatch.setattr(articles.brave_news, "context_text", context)
+    return Brave
+
+
+def test_a_refused_page_falls_back_to_a_labelled_excerpt(brave, story, page):
+    page.text = ""
+    got = articles.open_article(story)
+    assert (got["status"], got["content"], got["fetched_via"]) == ("preview", LONG, "brave")
+    assert brave.asked == [("Story", "https://news.test/a")]
+
+
+def test_brave_is_paid_for_once_per_story(brave, story, page):
+    page.text = ""
+    for retry in (False, False, True):
+        assert articles.open_article(story, retry=retry)["content"] == LONG
+    assert (len(brave.asked), page.calls) == (1, 2)
+    page.text = LONG + "the real one"
+    got = articles.open_article(story, retry=True)
+    assert (got["status"], got["content"]) == ("full", page.text)
+
+
+def test_brave_is_not_asked_for_a_full_article_or_when_off(brave, story, page):
+    articles.open_article(story)
+    store.update_settings({"brave_context_enabled": False})
+    config._settings = None
+    pid = pool_store.record_pool([{"title": "b", "url": "https://news.test/b", "content": "s"}])
+    page.text = ""
+    got = articles.open_article(pool_store.load_pool(pid)["articles"][0]["id"])
+    assert (got["fetched_via"], brave.asked) == ("snippet", [])
+
+
+def test_a_barely_longer_excerpt_is_not_worth_swapping_for(brave, story, page):
+    page.text, brave.text = "x" * 500, "y" * 600
+    assert articles.open_article(story)["content"] == page.text
 
 
 # ── Concurrency and time ────────────────────────────────────────────────────

@@ -451,11 +451,12 @@ def fetch_bodies(articles: list[dict]) -> int:
     return fetched
 
 
-def load_saved_bodies(articles: list[dict], settings) -> None:
+def load_saved_bodies(articles: list[dict]) -> None:
     """Fill in each saved story's text and `body_status`, in place.
 
     Uses the reader's store, so a story already opened is not downloaded
-    again, and one downloaded here opens instantly afterwards.
+    again, and one downloaded here opens instantly afterwards. The store also
+    asks Brave when a page gives nothing, so there is no second pass here.
     """
     # Fewer than the store's own workers, so the reader is never starved.
     with ThreadPoolExecutor(max_workers=6) as workers:
@@ -477,10 +478,6 @@ def load_saved_bodies(articles: list[dict], settings) -> None:
         f" / {len(articles)} stories"
         + "".join(f" [dim]· {r}: {n}[/dim]" for r, n in reasons.most_common())
     )
-    try:
-        _brave_context_backfill(missing, settings)
-    except Exception as exc:  # noqa: BLE001 - a paid extra must not stop a book
-        console.print(f"  [yellow]⚠  Brave context skipped: {exc}[/yellow]")
     for art in missing:
         art["body_status"] = (
             article_store.PREVIEW if art["content"] else article_store.FAILED
@@ -670,7 +667,7 @@ def run_build(
     console.print(
         f"[cyan]Building from [bold]{len(picked)}[/bold] saved stories[/cyan]"
     )
-    load_saved_bodies(picked, settings)
+    load_saved_bodies(picked)
     # With no text at all there is only a headline, and a summary written from
     # a headline would be invented.
     usable = [a for a in picked if a["body_status"] != article_store.FAILED]

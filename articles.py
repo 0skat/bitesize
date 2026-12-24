@@ -21,6 +21,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from datetime import datetime, timedelta
 from typing import Any
 
+import brave_news
 import page_check
 import paywall
 import pool as pool_store
@@ -39,6 +40,13 @@ FULL_MIN_CHARS = 600
 _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="article")
 _lock = threading.Lock()
 _in_flight: dict[str, Future] = {}
+
+# `fetched_via` for an excerpt from Brave. Never FULL, however long: it is the
+# passages Brave picked, not the article.
+BRAVE = "brave"
+_BRAVE_WAIT = 15          # seconds a tap may wait for it, after the page's own
+_BRAVE_SPACING = 1.1      # the endpoint allows about one request a second
+_brave_turn = threading.Lock()
 
 
 def init_db() -> None:
@@ -104,7 +112,34 @@ def _save(
     return get_text(url)
 
 
-def _fetch_and_save(url: str, limit: float) -> dict[str, Any]:
+def _brave_text(title: str, url: str, have: int) -> str:
+    """Brave's text for a page that would not give us its own, or "".
+
+    Off unless `brave_context_enabled`, because each request costs money. The
+    result has to beat what we have by `brave_context_min_gain`.
+    """
+    settings = get_settings()
+    if not getattr(settings, "brave_context_enabled", False):
+        return ""
+    key = brave_news.api_key(settings)
+    if not key:
+        return ""
+    with _brave_turn:
+        started = time.monotonic()
+        text = brave_news.context_text(
+            title,
+            url,
+            max_tokens=settings.brave_context_tokens,
+            country=settings.brave_country,
+            search_lang=settings.brave_search_lang,
+            key=key,
+            timeout=10,
+        )
+        time.sleep(max(0, _BRAVE_SPACING - (time.monotonic() - started)))
+    return text if len(text) >= have + settings.brave_context_min_gain else ""
+
+
+def _fetch_and_save(url: str, title: str, limit: float) -> dict[str, Any]:
     """Runs on a worker thread, and finishes even if nobody is still waiting."""
     report: dict[str, Any] = {}
     try:
@@ -117,6 +152,11 @@ def _fetch_and_save(url: str, limit: float) -> dict[str, Any]:
         if len(text) >= FULL_MIN_CHARS:
             status = FULL
         else:
+            stored = get_text(url)
+            if stored and stored["fetched_via"] == BRAVE:
+                text, via = stored["content"], BRAVE     # already paid for
+            elif excerpt := _brave_text(title, url, len(text)):
+                text, via = excerpt, BRAVE
             status = PREVIEW if text else FAILED
         return _save(url, status, text, via or "", report)
     finally:
@@ -124,9 +164,15 @@ def _fetch_and_save(url: str, limit: float) -> dict[str, Any]:
             _in_flight.pop(url, None)
 
 
-def _stored_or_fetch(url: str, retry: bool) -> tuple[dict[str, Any] | None, bool]:
+def _stored_or_fetch(
+    url: str, title: str, retry: bool
+) -> tuple[dict[str, Any] | None, bool]:
     """Returns (stored row or None, whether we gave up waiting)."""
-    limit = max(1, get_settings().article_open_timeout)
+    settings = get_settings()
+    limit = max(1, settings.article_open_timeout)
+    wait = limit + (
+        _BRAVE_WAIT if getattr(settings, "brave_context_enabled", False) else 0
+    )
     # The stored row is read under the lock: checked outside it, a fetch could
     # finish in between and be started a second time.
     with _lock:
@@ -135,10 +181,10 @@ def _stored_or_fetch(url: str, retry: bool) -> tuple[dict[str, Any] | None, bool
             return row, False
         future = _in_flight.get(url)
         if future is None:
-            future = _pool.submit(_fetch_and_save, url, limit)
+            future = _pool.submit(_fetch_and_save, url, title, limit)
             _in_flight[url] = future
     try:
-        return future.result(timeout=limit), False
+        return future.result(timeout=wait), False
     except FutureTimeout:
         return row, True
     except Exception as exc:  # noqa: BLE001 - one bad page must not be a 500
@@ -151,7 +197,7 @@ def open_article(article_id: int, *, retry: bool = False) -> dict[str, Any] | No
     """One pool story with the best text available. None if there is no such story.
 
     `status` says what `content` is: the full article, a preview (a teaser from
-    the page, or the feed's snippet), or failed with nothing to show. A stored
+    the page, an excerpt from Brave, or the feed's snippet), or failed with nothing to show. A stored
     result that is not full is only fetched again when `retry` is set, because
     an automatic retry would make every open of a blocked site slow. `reason`
     is one of `page_check`'s, or "" when it is full or nobody recorded one.
@@ -163,7 +209,7 @@ def open_article(article_id: int, *, retry: bool = False) -> dict[str, Any] | No
     url = story["url"].strip()
     row, timed_out = None, False
     if url.lower().startswith(("http://", "https://")):
-        row, timed_out = _stored_or_fetch(url, retry)
+        row, timed_out = _stored_or_fetch(url, story["title"], retry)
 
     status = row["status"] if row else FAILED
     content = row["content"] if row else ""

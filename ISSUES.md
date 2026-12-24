@@ -24,6 +24,12 @@ Fixed by adding Brave's LLM Context endpoint as a body fallback
 stored stubs — AP 468 -> 4680, The Hill 335 -> 4616, El País 86 -> 2180 — while
 correctly declining to touch bodies we already extract well.
 
+The reader now uses the same fallback, and asks once per story. Measured on the
+Pi over 90 stories, 73% open in full and Brave has text for most of the rest,
+96% readable in all
+([measurement](docs/research/2026-12-24-brave-full-text.md)). AP, Axios and
+Reuters refuse every direct request.
+
 Still open: Bloomberg (363 -> 375) and the Washington Post (470 -> 443) gain
 essentially nothing, because Brave's index holds only what those publishers
 serve publicly. Those stories still carry a link. The text Brave returns is
