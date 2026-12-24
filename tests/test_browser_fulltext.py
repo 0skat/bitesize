@@ -19,8 +19,6 @@ import subprocess, sys, time
 if "--version" in sys.argv:
     sys.exit(0)
 url = next(a for a in sys.argv if a.startswith("https:"))
-if "robots" in url and "--obey-robots" in sys.argv:
-    sys.exit("Error: Network error: Blocked by robots.txt: " + url)
 if "crash" in url:
     sys.exit(3)
 if "hang" in url:
@@ -29,7 +27,9 @@ if "hang" in url:
     time.sleep(30)
 hold = b"x" * 40_000_000
 time.sleep(0.5)
-print("<html><body><article><p>" + ({TEXT!r} if "good" in url else "Watch") + "</p></article></body></html>")
+# "fetch" is Obscura's subcommand, so only Obscura misses the text of these pages.
+good = "good" in url and not ("chromium-only" in url and "fetch" in sys.argv)
+print("<html><body><article><p>" + ({TEXT!r} if good else "Watch") + "</p></article></body></html>")
 '''
 
 
@@ -99,10 +99,15 @@ def test_every_part_of_the_pass_mark_is_needed(script, change, opened, verdict):
     assert f"### Chromium: {verdict}" in script.summary([_result(**change)], opened)
 
 
-def test_memory_and_time_are_measured(script):
-    page, seconds, memory, _ = script.render("Chromium", script.fake, "https://n.test/good")
+def test_time_is_measured(script):
+    page, seconds, *_ = script.render("Chromium", script.fake, "https://n.test/good")
     assert b"harbour" in page
     assert seconds >= 0.5
+
+
+@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="memory is read from Linux's /proc")
+def test_memory_is_measured(script):
+    _, _, memory, _ = script.render("Chromium", script.fake, "https://n.test/good")
     assert memory > 40
 
 
@@ -136,11 +141,11 @@ def test_a_browser_that_never_starts_is_not_a_result(script, tmp_path, capsys):
 def test_both_browsers_get_the_same_pages_and_their_own_verdict(
         script, tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(script, "find_browsers", lambda: script.both)
-    _record(tmp_path, "1", ("good-robots", "no_text"), ("bad", "no_text"))
+    _record(tmp_path, "1", ("good-chromium-only", "no_text"), ("bad", "no_text"))
     assert script.run() == 0
     out = capsys.readouterr().out
     assert "### Obscura: DROP" in out and "### Chromium: KEEP" in out
-    assert "| Obscura | robots.txt |" in out
+    assert "| Obscura | no_text |" in out and "| Chromium | full |" in out
 
 
 def test_a_browser_that_fails_everywhere_gets_no_verdict(script):
@@ -152,7 +157,6 @@ def test_a_browser_that_fails_everywhere_gets_no_verdict(script):
 def test_obscura_uses_our_name_and_blocks_trackers(script):
     command = script.command_for("Obscura", "obscura", "https://n.test/a", "p")
     assert command[command.index("--user-agent") + 1].startswith("BiteSIze")
-    assert "--obey-robots" in command
     assert "--stealth" in command
 
 
