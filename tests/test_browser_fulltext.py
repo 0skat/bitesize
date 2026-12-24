@@ -149,11 +149,11 @@ def test_a_browser_that_fails_everywhere_gets_no_verdict(script):
     assert "### Obscura: no result" in out and "### Chromium: KEEP" in out
 
 
-def test_obscura_uses_our_name_and_never_stealth(script):
+def test_obscura_uses_our_name_and_blocks_trackers(script):
     command = script.command_for("Obscura", "obscura", "https://n.test/a", "p")
     assert command[command.index("--user-agent") + 1].startswith("BiteSIze")
     assert "--obey-robots" in command
-    assert "--stealth" not in command
+    assert "--stealth" in command
 
 
 def _archive():

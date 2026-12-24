@@ -18,9 +18,10 @@ costs nothing and stores nothing in the database.
     .venv/bin/python scripts/browser-fulltext.py FILE FILE       # only these runs
 
 Pages that refused us or asked for a subscription are not tried: a browser
-would be a way around the publisher's answer, not a better reader. For the same
-reason Obscura runs under BiteSIze's own name, follows robots.txt, and never
-uses its stealth mode.
+would be a way around the publisher's answer, not a better reader. Obscura runs
+under BiteSIze's own name and follows robots.txt. Its stealth mode is on because
+that is what blocks trackers and ads. The download is the standard build, without
+the part that imitates Chrome's secure connection.
 """
 
 from __future__ import annotations
@@ -128,6 +129,7 @@ def command_for(name: str, path: str, url: str, profile: str) -> list[str]:
     if name == "Obscura":
         return [
             path, "--user-agent", get_settings().user_agent, "--obey-robots",
+            "--stealth",        # blocks trackers and ads, in this build too
             "fetch", url, "--dump", "html", "--quiet", "--timeout", "30",
             # A fixed wait. The default returns before text that arrives late.
             "--wait", "4",
