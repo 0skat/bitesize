@@ -17,9 +17,13 @@ costs nothing and stores nothing in the database.
     .venv/bin/python scripts/browser-fulltext.py                 # every recorded run
     .venv/bin/python scripts/browser-fulltext.py FILE FILE       # only these runs
 
+The page is read as it stands once it has loaded, or when its time is up. One
+stuck advert or tracker must not cost us an article that is already on screen.
+Text inside web components (shadow DOM) is included.
+
 Pages that refused us or asked for a subscription are not tried: a browser
 would be a way around the publisher's answer, not a better reader. Obscura runs
-under BiteSIze's own name and follows robots.txt. Its stealth mode is on because
+under BiteSIze's own name. Its stealth mode is on because
 that is what blocks trackers and ads. The download is the standard build, without
 the part that imitates Chrome's secure connection.
 """
@@ -27,11 +31,14 @@ the part that imitates Chrome's secure connection.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import io
 import json
 import os
 import platform
+import re
+import select
 import shutil
 import signal
 import subprocess
@@ -46,6 +53,7 @@ from pathlib import Path
 from statistics import median
 
 import requests
+from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -60,8 +68,37 @@ MAX_SECONDS = 15.0       # typical (median) time for one page
 MAX_MEMORY_MB = 600      # most memory the browser held at once
 
 WORTH_TRYING = {page_check.NO_TEXT, page_check.TIMEOUT, page_check.SERVER}
-PAGE_LIMIT = 60          # seconds before a page is given up on
+LOAD_LIMIT = 25          # seconds a page may load before it is read as it is
+SETTLE = 4               # seconds after loading, for text that arrives late
+PAGE_LIMIT = 60          # seconds before the browser itself is given up on
 FAILED = "browser failed"
+# Run inside the page. Returns what is on screen as HTML, with the text of web
+# components in place. `--dump-dom` and `outerHTML` both leave that text out.
+READ_PAGE = r"""(() => {
+  const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const kids = n => [...n.childNodes].map(walk).join('');
+  const walk = n => {
+    if (n.nodeType === 3) return esc(n.data);
+    if (n.nodeType !== 1) return '';
+    const tag = n.tagName.toLowerCase();
+    if (tag === 'style' || tag === 'template') return '';
+    if (tag === 'slot') {
+      const given = n.assignedNodes();
+      return given.length ? given.map(walk).join('') : kids(n);
+    }
+    const attrs = [...n.attributes].map(
+      a => ` ${a.name}="${a.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`).join('');
+    let inside;
+    if (tag === 'script') inside = n.type === 'application/ld+json' ? n.textContent : '';
+    else inside = kids(n.shadowRoot || n);
+    return `<${tag}${attrs}>${inside}</${tag}>`;
+  };
+  const root = document.documentElement;
+  return JSON.stringify({
+    title: document.title, address: location.href,
+    finished: document.readyState === 'complete', html: root ? walk(root) : '',
+  });
+})()"""
 CHROMIUM_NAMES = ("chromium", "chromium-browser", "chromium-headless-shell", "google-chrome")
 
 
@@ -128,22 +165,115 @@ def find_browsers() -> dict[str, str]:
 def command_for(name: str, path: str, url: str, profile: str) -> list[str]:
     if name == "Obscura":
         return [
-            path, "--user-agent", get_settings().user_agent, "--stealth",        # blocks trackers and ads, in this build too
-            "fetch", url, "--dump", "html", "--quiet", "--timeout", "30",
+            path, "--user-agent", get_settings().user_agent,
+            "--stealth",        # blocks trackers and ads, in this build too
+            "fetch", url, "--quiet", "--timeout", "45",
             # A fixed wait. The default returns before text that arrives late.
-            "--wait", "4",
+            "--wait", str(SETTLE), "--eval", READ_PAGE,
         ]
     command = [
         path, "--headless", "--disable-gpu", "--mute-audio", "--no-first-run",
         "--disable-extensions", "--disable-background-networking",
         "--blink-settings=imagesEnabled=false",
-        # Runs the page's timers ahead of the clock, so late text is there.
-        "--virtual-time-budget=10000",
-        f"--user-data-dir={profile}", "--dump-dom", url,
+        f"--user-data-dir={profile}", "--remote-debugging-pipe", "about:blank",
     ]
     if os.geteuid() == 0:
         command.insert(1, "--no-sandbox")      # Chromium refuses root otherwise
     return command
+
+
+# Obscura gives up on the whole page when a script never arrives, unless its own
+# limits for scripts are shorter than its limit for the page.
+OBSCURA_LIMITS = {"OBSCURA_SCRIPT_DEADLINE_MS": "15000", "OBSCURA_FETCH_TIMEOUT_MS": "8000"}
+
+
+class Pipe:
+    """Chromium's debugging protocol over two pipes, so no port is opened."""
+
+    def __init__(self) -> None:
+        their_in, self._out = os.pipe()
+        self._in, their_out = os.pipe()
+        # Chromium expects its ends as 3 and 4. Moved clear of those first, so
+        # that putting one in place cannot overwrite the other.
+        self._theirs = [fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, 10)
+                        for fd in (their_in, their_out)]
+        os.close(their_in)
+        os.close(their_out)
+        self._buffer = b""
+        self._count = 0
+        self.seen: list[dict] = []
+
+    def in_child(self) -> None:
+        os.dup2(self._theirs[0], 3)
+        os.dup2(self._theirs[1], 4)
+
+    def close_theirs(self) -> None:
+        for fd in self._theirs:
+            os.close(fd)
+
+    def close(self) -> None:
+        os.close(self._in)
+        os.close(self._out)
+
+    def _next(self, until: float) -> dict | None:
+        while b"\0" not in self._buffer:
+            left = until - time.monotonic()
+            if left <= 0 or not select.select([self._in], [], [], left)[0]:
+                return None
+            chunk = os.read(self._in, 1 << 16)
+            if not chunk:
+                raise EOFError("the browser stopped")
+            self._buffer += chunk
+        message, _, self._buffer = self._buffer.partition(b"\0")
+        return json.loads(message)
+
+    def listen(self, until: float, stop: str = "") -> None:
+        """Collect events until the time given, or until one named `stop`."""
+        while message := self._next(until):
+            self.seen.append(message)
+            if stop and message.get("method") == stop:
+                return
+
+    def call(self, method: str, until: float, session: str | None = None, **params) -> dict:
+        self._count += 1
+        message = {"id": self._count, "method": method, "params": params}
+        if session:
+            message["sessionId"] = session
+        os.write(self._out, json.dumps(message).encode() + b"\0")
+        while reply := self._next(until):
+            if reply.get("id") == self._count:
+                if "error" in reply:
+                    raise OSError(f"{method}: {reply['error'].get('message')}")
+                return reply["result"]
+            self.seen.append(reply)
+        raise TimeoutError(f"no answer to {method}")
+
+
+def read_with_chromium(pipe: Pipe, url: str, until: float) -> dict:
+    target = pipe.call("Target.createTarget", until, url="about:blank")["targetId"]
+    session = pipe.call("Target.attachToTarget", until, targetId=target, flatten=True)["sessionId"]
+    pipe.call("Page.enable", until, session)
+    pipe.call("Network.enable", until, session)
+    pipe.seen.clear()
+    loading = min(until, time.monotonic() + LOAD_LIMIT)
+    try:
+        error = pipe.call("Page.navigate", loading, session, url=url).get("errorText")
+        if error:
+            raise OSError(error)
+        if not any(e.get("method") == "Page.loadEventFired" for e in pipe.seen):
+            pipe.listen(loading, stop="Page.loadEventFired")
+    except TimeoutError:
+        pass                                      # read whatever there is
+    pipe.listen(min(until, time.monotonic() + SETTLE))
+    read = pipe.call("Runtime.evaluate", until, session,
+                     expression=READ_PAGE, returnByValue=True)
+    page = json.loads(read["result"]["value"])
+    # The main frame has the target's id. Its last answer is the page we read.
+    answers = [e["params"]["response"]["status"] for e in pipe.seen
+               if e.get("method") == "Network.responseReceived"
+               and e["params"].get("type") == "Document"
+               and e["params"].get("frameId") == target]
+    return {**page, "http_status": answers[-1] if answers else None}
 
 
 def load_runs(files: list[Path]) -> dict[str, dict]:
@@ -188,8 +318,8 @@ def memory_mb(root: int) -> float:
 
 def render(
     name: str, path: str, url: str, limit: float = PAGE_LIMIT
-) -> tuple[bytes, float, float, str]:
-    """(page after its scripts ran, seconds, peak memory in MB, error text)."""
+) -> tuple[dict, float, float, str]:
+    """(what the page showed, seconds, peak memory in MB, error text)."""
     peak = 0.0
     done = threading.Event()
 
@@ -203,16 +333,26 @@ def render(
         ignore_cleanup_errors=True
     ) as profile, tempfile.TemporaryFile() as errors:
         started = time.monotonic()
+        pipe = Pipe() if name == "Chromium" else None
         process = subprocess.Popen(
             command_for(name, path, url, profile),
-            stdout=subprocess.PIPE, stderr=errors,
-            start_new_session=True)
+            stdout=subprocess.PIPE, stderr=errors, start_new_session=True,
+            env={**os.environ, **OBSCURA_LIMITS},
+            # Python's own files are closed on exec, so this passes only the pipe.
+            close_fds=pipe is None, preexec_fn=pipe.in_child if pipe else None)
+        if pipe:
+            pipe.close_theirs()
         watcher = threading.Thread(target=watch, args=(process.pid,), daemon=True)
         watcher.start()
+        page: dict = {}
+        problem = ""
         try:
-            page, _ = process.communicate(timeout=limit)
-        except subprocess.TimeoutExpired:
-            page = b""
+            if pipe:
+                page = read_with_chromium(pipe, url, started + limit)
+            else:
+                page = json.loads(process.communicate(timeout=limit)[0])
+        except (subprocess.TimeoutExpired, EOFError, OSError, ValueError, KeyError) as exc:
+            problem = f"{type(exc).__name__}: {exc}"[:200]
         finally:
             took = time.monotonic() - started
             try:
@@ -220,32 +360,61 @@ def render(
             except ProcessLookupError:
                 pass
             process.communicate()
+            if pipe:
+                pipe.close()
             done.set()
             watcher.join()
         errors.seek(0)
-        said = errors.read().decode(errors="replace")
-    return page, took, peak, said
+        said = errors.read().decode(errors="replace").strip()[-300:]
+    # Chromium logs a lot that has nothing to do with the page.
+    return page, took, peak, problem if pipe else said or problem
 
 
-def try_story(name: str, path: str, story: dict) -> dict:
+def try_story(name: str, path: str, story: dict, keep: Path | None = None) -> dict:
     page, seconds, memory, said = render(name, path, story["url"])
-    text = paywall._extract_text(page) if page else ""
+    raw = page.get("html", "").encode()
+    status = page.get("http_status")
+    text = paywall._extract_text(raw) if raw else ""
     full = len(text) >= articles.FULL_MIN_CHARS
     if full:
         after = ""
-    elif page:
-        after = page_check.reason_for_page(page, text)
-    elif "Blocked by robots.txt" in said:
-        after = "robots.txt"
+    elif status and status >= 400:
+        after = page_check.reason_for_status(status)
+    elif raw:
+        after = page_check.reason_for_page(raw, text)
     else:
         after = page_check.TIMEOUT if seconds >= PAGE_LIMIT else FAILED
+    soup = BeautifulSoup(raw, "lxml")
+    for script in soup("script"):
+        script.decompose()
+    shown = " ".join(soup.get_text(" ").split())
+    if raw and keep:
+        keep.mkdir(parents=True, exist_ok=True)
+        file = re.sub(r"[^a-z0-9.]+", "-", f"{story['host']}-{name}".lower())
+        (keep / f"{file}.html").write_bytes(raw)
     return {
         "browser": name,
         "host": story["host"], "url": story["url"], "before": story["reason"],
         "full": full, "chars": len(text), "after": after,
         "seconds": round(seconds, 1), "memory_mb": round(memory),
-        "error": "" if page else said.strip()[-300:],
+        "http_status": status, "finished": page.get("finished"),
+        "title": page.get("title", ""), "shown_chars": len(shown),
+        "starts": (text if full else shown)[:200],
+        "error": "" if raw else said,
     }
+
+
+def what_was_shown(results: list[dict]) -> str:
+    """One entry per page, enough to tell why it did or did not count."""
+    lines = ["### What each page showed", ""]
+    for r in results:
+        lines.append(f"- **{r['host']}, {r['browser']}:** " + (
+            f"error: {r['error'] or 'none given'}" if r["error"] or not r["shown_chars"]
+            else f"status {r['http_status'] or 'not given'}, "
+                 f"{'finished loading' if r['finished'] else 'still loading'}, "
+                 f"{r['shown_chars']} characters on the page, {r['chars']} read as article. "
+                 f"Title: {r['title'][:80]!r}. Starts: {r['starts'][:160]!r}"))
+    return "\n".join(lines)
 
 
 def verdict(results: list[dict], opened: int) -> tuple[str, list[str]]:
@@ -333,17 +502,20 @@ def main() -> int:
 
     print(f"Trying {len(todo)} in {' and '.join(browsers)}, one at a time…")
     # One at a time: that is how a small computer would have to run it.
-    results = [try_story(name, path, story)
+    stamp = f"{datetime.now():%Y%m%d-%H%M%S}"
+    pages = logs / f"browser-pages-{stamp}"
+    results = [try_story(name, path, story, pages)
                for story in todo for name, path in browsers.items()]
     if all(r["after"] == FAILED for r in results):
         print(f"No browser ran, so this is not a result. {results[0]['error']}",
               file=sys.stderr)
         return 1
 
-    out = logs / f"browser-fulltext-{datetime.now():%Y%m%d-%H%M%S}.json"
+    out = logs / f"browser-fulltext-{stamp}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(results, indent=1), encoding="utf-8")
-    print(f"\n{summary(results, len(stories))}\n\nDetails: {out}")
+    print(f"\n{summary(results, len(stories))}\n\n{what_was_shown(results)}")
+    print(f"\nDetails: {out}\nPages: {pages}")
     return 0
 
 
