@@ -57,13 +57,25 @@ function renderReaderHead(story) {
   else link.removeAttribute("href");
 }
 
+// `reason` comes from page_check.py.
+function whyNotFull(article) {
+  const code = article.http_status ? ` (error ${article.http_status})` : "";
+  return {
+    refused: `The site refused to send the article${article.http_status >= 400 ? code : ""}.`,
+    paywalled: "The site asks for a subscription.",
+    missing: `The page is no longer there${code}.`,
+    server: `The site is having problems${code}.`,
+    timeout: "The site is taking too long to answer.",
+    unreachable: "The site could not be reached.",
+    no_text: "No article text could be found on the page.",
+  }[article.reason] || "The full article could not be loaded.";
+}
+
 function readerMessage(article) {
   if (article.status === "full") {
     return article.fetched_via === "direct" ? "" : `Full article, from ${article.fetched_via}.`;
   }
-  const why = article.timed_out
-    ? "The site is taking too long to answer."
-    : "The full article could not be loaded.";
+  const why = whyNotFull(article);
   return article.status === "preview" ? `Preview only. ${why}` : why;
 }
 

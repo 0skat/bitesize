@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 import trafilatura
 
+import page_check
 from config import OUTPUT_DIR, get_settings
 
 # Order: most recommended first (matches Shortcut's archive.is recommendation).
@@ -163,6 +164,7 @@ def fetch_best(
     *,
     min_chars: int | None = None,
     deadline: float | None = None,
+    report: dict | None = None,
 ) -> tuple[str, str | None]:
     """
     Fetch article body: direct URL first, then archive mirrors.
@@ -170,6 +172,8 @@ def fetch_best(
     Stops at the first text of at least `min_chars`. Failing that, returns the
     longest shorter text seen, so the caller must check the length. `deadline`
     is a `time.monotonic()` value after which no further request is started.
+    `report` is filled with `reason` and `http_status` when the publisher's own
+    page did not give enough.
 
     Returns (text, source) where source is 'direct', a mirror name, or None.
 
@@ -186,6 +190,7 @@ def fetch_best(
 
     if min_chars is None:
         min_chars = get_settings().min_body_chars
+    report = {} if report is None else report
 
     _record_article()
     best: tuple[str, str | None] = ("", None)
@@ -199,7 +204,9 @@ def fetch_best(
             left = deadline - time.monotonic()
             if left <= 0:
                 break
-            fetch = lambda target: _download_within(target, left)  # noqa: E731
+            # Only the publisher's own answer explains a failure.
+            about = report if name == "direct" else None
+            fetch = lambda target: _download_within(target, left, about)  # noqa: E731
 
         if name == "direct":
             _record_direct(attempt=True)
@@ -209,6 +216,8 @@ def fetch_best(
         if not raw:
             continue
         text = _extract_text(raw)
+        if name == "direct" and not _usable(text, min_chars):
+            report["reason"] = page_check.reason_for_page(raw, text)
         if _usable(text, min_chars):
             if name == "direct":
                 _record_direct(attempt=False, success=True)
