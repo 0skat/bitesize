@@ -84,14 +84,15 @@ def open_story(story: dict, seconds: float) -> dict:
     raw = feed._download_within(story["url"], seconds, report)
     took = time.monotonic() - started
     text = paywall._extract_text(raw) if raw else ""
-    if raw and len(text) < need:
+    full = len(text) >= need or bool(raw and page_check.is_whole(raw, text))
+    if raw and not full:
         report["reason"] = page_check.reason_for_page(raw, text)
     return {
         **story,
         "host": host_of(story["url"]),
         "http_status": report.get("http_status", 0),
         "reason": report.get("reason") or "",
-        "full": len(text) >= need,
+        "full": full,
         "chars": len(text),
         "marked_paid": page_check.marked_paid(raw or b""),
         "seconds": round(took, 1),

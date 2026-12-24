@@ -24,6 +24,11 @@ TIMEOUT = "timeout"
 UNREACHABLE = "unreachable"  # no answer at all: DNS, TLS, connection
 NO_TEXT = "no_text"          # a page, but no article could be read from it
 
+# Less than this is taken for a teaser, unless `is_whole`. `min_body_chars`
+# (180) answers a different question, whether there is enough to print at all,
+# and a paywall's opening paragraph passes it easily.
+FULL_MIN_CHARS = 600
+
 _BOT_CHECK = re.compile(
     rb"<title>\s*(just a moment|attention required|access denied|are you a robot"
     rb"|pardon our interruption)|cf-challenge|captcha-delivery\.com|px-captcha"
@@ -61,27 +66,77 @@ def _nodes(data: Any) -> Iterator[dict]:
             yield from _nodes(item)
 
 
+def _published_data(raw: bytes) -> Iterator[dict]:
+    """What the page tells search engines about itself, in JSON-LD."""
+    if b"application/ld+json" not in raw:
+        return
+    for script in BeautifulSoup(raw, "lxml").find_all("script", type="application/ld+json"):
+        try:
+            yield from _nodes(json.loads(script.string or "", strict=False))
+        except ValueError:
+            continue
+
+
+def _is(node: dict, pattern: re.Pattern) -> bool:
+    types = node.get("@type")
+    return any(pattern.search(str(t)) for t in (types if isinstance(types, list) else [types]))
+
+
+def _free(node: dict) -> str:
+    return str(node.get("isAccessibleForFree")).lower()
+
+
 def marked_paid(raw: bytes) -> bool:
     """Whether the page's own metadata says the article is not free to read.
 
     Publishers describe articles to search engines in JSON-LD, and paywalled
     ones carry `isAccessibleForFree: false`.
     """
-    if b"isAccessibleForFree" not in raw:
+    return b"isAccessibleForFree" in raw and any(
+        _free(node) == "false" and _is(node, _ARTICLE_TYPE) for node in _published_data(raw))
+
+
+def _words(text: Any) -> str:
+    return re.sub(r"\W+", "", str(text or ""))
+
+
+def is_whole(raw: bytes, text: str) -> bool:
+    """Whether a short text is all there is, rather than a teaser.
+
+    Only on the publisher's word: the article is marked free, and the body it
+    gives search engines is the text we already have.
+    """
+    if not text or b"articleBody" not in raw:
         return False
-    for script in BeautifulSoup(raw, "lxml").find_all("script", type="application/ld+json"):
-        try:
-            data = json.loads(script.string or "", strict=False)
-        except ValueError:
-            continue
-        for node in _nodes(data):
-            types = node.get("@type")
-            types = types if isinstance(types, list) else [types]
-            if str(node.get("isAccessibleForFree")).lower() == "false" and any(
-                _ARTICLE_TYPE.search(str(t)) for t in types
-            ):
-                return True
+    have = _words(text)
+    for node in _published_data(raw):
+        body = str(node.get("articleBody") or "").strip()
+        if (_is(node, _ARTICLE_TYPE) and _free(node) == "true"
+                and body and not body.endswith(("...", "\u2026"))
+                and _words(body) in have):
+            return True
     return False
+
+
+def live_updates(raw: bytes) -> str:
+    """The entries of a live blog, as given to search engines, or "".
+
+    Some live pages build their entries in a way the extractor drops, and
+    leave only the introduction.
+    """
+    if b"liveBlogUpdate" not in raw or marked_paid(raw):
+        return ""
+    entries = []
+    for node in _published_data(raw):
+        updates = node.get("liveBlogUpdate")
+        for update in updates if isinstance(updates, list) else [updates]:
+            if isinstance(update, dict) and update.get("articleBody"):
+                body = str(update["articleBody"])
+                if "<" in body:
+                    body = BeautifulSoup(body, "lxml").get_text(" ")
+                headline = str(update.get("headline") or "").strip()
+                entries.append(f"{headline}\n{body.strip()}".strip())
+    return "\n".join(entries)
 
 
 def reason_for_page(raw: bytes, text: str) -> str:
