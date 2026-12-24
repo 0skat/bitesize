@@ -181,6 +181,7 @@ def test_script_counts_results_and_touches_nothing(script, capsys):
     assert "| paywalled | 1 |" in out
     assert "| no_text | 1 |" in out
     assert "for 1/3 (33%) of the rest" in out
+    assert "brave_context_enabled: 3/5 (60%)" in out
     assert KEY not in out and KEY[-4:] not in out
     assert _dump(path) == before
 

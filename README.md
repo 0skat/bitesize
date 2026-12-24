@@ -331,7 +331,7 @@ a "read full article" link, which rather defeats the point of an offline book.
 
 Brave's **LLM Context** endpoint is a different product: it returns page
 content Brave has already extracted. BiteSIze uses it purely as a fallback,
-after its own fetch, and only when the result beats what we already have by
+when you open a story in the reader or build a book, after its own fetch, and only when the result beats what we already have by
 `brave_context_min_gain`. That ordering matters, because measured against real
 articles it wins heavily where our fetch fails and loses where it works:
 
@@ -345,8 +345,8 @@ articles it wins heavily where our fetch fails and loses where it works:
 
 | Setting | What it does |
 |---|---|
-| `brave_context_enabled` | off until you turn it on — one extra request per stub article |
-| `brave_context_min_chars` | a body under this is a stub worth retrying (900) |
+| `brave_context_enabled` | off until you turn it on — one extra request ($0.005) per article that will not open in full, including ones you tap in the reader; each is paid for once |
+| `brave_context_min_chars` | `--all` runs only: a body under this is a stub worth retrying (900) |
 | `brave_context_min_gain` | Brave must beat ours by this much to replace it (300) |
 | `brave_context_tokens` | context budget per request, 1024–32768 (8192) |
 

@@ -146,6 +146,10 @@ def summary(results: list[dict]) -> str:
             + share(sum(r["brave_chars"] >= articles.FULL_MIN_CHARS for r in asked), len(asked))
             + " of the rest"
         )
+        readable = total - len(failed) + sum(
+            r["brave_chars"] >= articles.FULL_MIN_CHARS for r in asked)
+        lines.append(f"- Readable in the app with brave_context_enabled: "
+                     f"{share(readable, total)}")
     lines += ["", "| Why not | Stories |", "|---|---:|"]
     lines += [f"| {why} | {n} |"
               for why, n in Counter(why_not(r) for r in failed).most_common()]

@@ -65,8 +65,9 @@ Freshness is enforced twice before the screen, and both are off by default (0): 
 `brave_news.py` is an optional second source, off unless `brave_enabled` and a key (`BRAVE_API_KEY` beats the `brave_api_key` setting). `brave_mode=primary` skips the RSS fetch entirely; `supplement` merges. It returns `fetch_feed`-shaped dicts so everything downstream is unchanged, and it never raises — every failure path returns `[]` and logs, because a paid API must not abort a run. `scripts/brave-probe.py` is the read-only way to see results.
 
 Brave's **LLM Context** endpoint (`brave_news.context_text`, `CONTEXT_ENDPOINT`)
-is a separate product from news search and is used only as a *body* fallback,
-in `main._brave_context_backfill` after `fetch_bodies`. It is queried by
+is a separate product from news search and is used only as a *body* fallback:
+in `articles._brave_text` for the reader and `--build`, and in
+`main._brave_context_backfill` for `--all`. It is queried by
 headline and only a result whose URL is the same article is used, because
 another publisher's text must never become this article's body. A result
 replaces our own extraction only when it beats it by `brave_context_min_gain`,

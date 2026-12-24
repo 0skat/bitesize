@@ -76,6 +76,7 @@ function readerMessage(article) {
     return article.fetched_via === "direct" ? "" : `Full article, from ${article.fetched_via}.`;
   }
   const why = whyNotFull(article);
+  if (article.fetched_via === "brave") return `Excerpt from Brave Search. ${why}`;
   return article.status === "preview" ? `Preview only. ${why}` : why;
 }
 
