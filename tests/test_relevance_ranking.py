@@ -1,3 +1,5 @@
+import pytest
+
 from gemini import (
     CLUSTERED_AI_SCORE_RATIO,
     _fallback_relevance,
@@ -6,6 +8,12 @@ from gemini import (
     process_articles,
     spread_tied_scores,
 )
+
+
+@pytest.fixture(autouse=True)
+def _no_interests(monkeypatch):
+    """The re-rank is off when interests are set, so ignore the live settings."""
+    monkeypatch.setattr("gemini.user_interests", lambda: "")
 
 
 def test_fallback_relevance_does_not_use_three_fixed_buckets():
