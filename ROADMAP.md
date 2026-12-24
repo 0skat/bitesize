@@ -36,7 +36,7 @@ The dashboard **Preview** page loads live headlines per source, and the **Issue*
 
 ## Next
 
-1. **Safari Reader on a rendered page.** A static Readability pass on the same GET bytes did **not** beat trafilatura (DROP — [experiment note](docs/research/2026-08-30-reader-extract-experiment.md)). The remaining bet is headless render, then extract. Background: [Safari Reader note](docs/research/2026-08-30-safari-reader-paywall.md).
+1. **Safari Reader on a rendered page.** A static Readability pass on the same GET bytes did **not** beat trafilatura (DROP — [experiment note](docs/research/2026-08-30-reader-extract-experiment.md)). The remaining bet is headless render, then extract. `scripts/browser-fulltext.py` tests it on the Pi against a pass mark set beforehand: at least 3 more full articles per 100 opened, 15 seconds typical, 600 MB peak ([issue 9](https://github.com/0skat/bitesize/issues/9)). Background: [Safari Reader note](docs/research/2026-08-30-safari-reader-paywall.md).
 
 2. **Dashboard previews (still open).** Last digest, a sample AI summary, and the cover JPEG before send. Headline-per-source preview is already in the Preview page.
 
