@@ -1,5 +1,6 @@
 """Opening a story: fetch its page once, keep it, and say what it is."""
 
+import json
 import gzip
 import threading
 import time
@@ -107,6 +108,70 @@ def test_failure_is_remembered_until_a_retry(story, page):
     assert articles.open_article(story)["status"] == "preview"
     assert page.calls == 1
     assert articles.open_article(story, retry=True)["status"] == "full"
+
+
+# ── Short but whole, and live blogs ─────────────────────────────────────────
+
+BRIEF = ("Grain futures were higher in early trading on Thursday. Corn was up one cent at"
+         " four dollars a bushel. Wheat rose by two cents. Beef was higher and pork was lower"
+         " on the exchange, traders said, ahead of the long holiday weekend.")
+
+
+def _page(body, **data):
+    data = {"@type": "NewsArticle", "isAccessibleForFree": True, **data}
+    return (f"<html><head><script type='application/ld+json'>{json.dumps(data)}</script></head>"
+            f"<body><article><h1>News</h1><p>{body}</p></article></body></html>").encode()
+
+
+@pytest.fixture
+def web(monkeypatch):
+    """Serve these bytes instead of the network. The extraction is the real one."""
+    def serve(raw):
+        monkeypatch.setattr("feed._download_within", lambda url, seconds, report=None: raw)
+    return serve
+
+
+@pytest.mark.parametrize("data,status", [
+    ({"articleBody": BRIEF}, "full"),
+    ({"articleBody": BRIEF, "isAccessibleForFree": False}, "preview"),
+    ({"articleBody": BRIEF, "isAccessibleForFree": None}, "preview"),
+    ({"articleBody": BRIEF + "..."}, "preview"),
+    ({}, "preview"),
+])
+def test_a_short_article_is_full_only_on_the_publishers_word(story, web, data, status):
+    web(_page(BRIEF, **data))
+    got = articles.open_article(story)
+    assert got["status"] == status
+    assert "Corn was up" in got["content"]
+
+
+def test_the_publishers_own_longer_text_is_used(story, web):
+    web(_page(BRIEF, articleBody=BRIEF + " And there is much more to say."))
+    got = articles.open_article(story)
+    assert (got["status"], got["content"][-24:]) == ("full", "ere is much more to say.")
+
+
+def _live(**data):
+    return _page("Follow the latest transfer news here as it happens through the day.", **{
+        "@type": "LiveBlogPosting",
+        "liveBlogUpdate": [
+            {"@type": "BlogPosting", "headline": f"Entry {n}", "articleBody": f"<b>{BRIEF}</b>"}
+            for n in range(4)], **data})
+
+
+def test_a_live_blog_is_read_with_its_entries(story, web):
+    web(_live())
+    got = articles.open_article(story)
+    assert got["status"] == "full"
+    assert "Follow the latest" in got["content"]
+    assert "Entry 3\nGrain futures" in got["content"]
+
+
+def test_a_paid_live_blog_is_left_alone(story, web):
+    web(_live(isAccessibleForFree=False))
+    got = articles.open_article(story)
+    assert (got["status"], got["reason"]) == ("preview", "paywalled")
+    assert "Entry" not in got["content"]
 
 
 # ── Brave's excerpt when the page refuses ───────────────────────────────────

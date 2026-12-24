@@ -32,10 +32,7 @@ FULL = "full"
 PREVIEW = "preview"
 FAILED = "failed"
 
-# A page yielding less than this is treated as a teaser. `min_body_chars` (180)
-# answers a different question, whether there is enough to print at all, and a
-# paywall's opening paragraph passes it easily.
-FULL_MIN_CHARS = 600
+FULL_MIN_CHARS = page_check.FULL_MIN_CHARS
 
 _pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix="article")
 _lock = threading.Lock()
@@ -149,7 +146,7 @@ def _fetch_and_save(url: str, title: str, limit: float) -> dict[str, Any]:
             deadline=time.monotonic() + limit,
             report=report,
         )
-        if len(text) >= FULL_MIN_CHARS:
+        if len(text) >= FULL_MIN_CHARS or report.get("whole"):
             status = FULL
         else:
             stored = get_text(url)

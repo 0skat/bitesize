@@ -375,7 +375,7 @@ def try_story(name: str, path: str, story: dict, keep: Path | None = None) -> di
     raw = page.get("html", "").encode()
     status = page.get("http_status")
     text = paywall._extract_text(raw) if raw else ""
-    full = len(text) >= articles.FULL_MIN_CHARS
+    full = len(text) >= articles.FULL_MIN_CHARS or page_check.is_whole(raw, text)
     if full:
         after = ""
     elif status and status >= 400:

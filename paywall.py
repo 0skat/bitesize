@@ -148,7 +148,10 @@ def _extract_text(html: bytes) -> str:
             include_comments=False,
             include_tables=False,
         )
-        return (text or "").strip()
+        text = (text or "").strip()
+        if len(text) < page_check.FULL_MIN_CHARS:
+            text = f"{text}\n{page_check.live_updates(html)}".strip()
+        return text
     except Exception:
         return ""
 
@@ -173,7 +176,8 @@ def fetch_best(
     longest shorter text seen, so the caller must check the length. `deadline`
     is a `time.monotonic()` value after which no further request is started.
     `report` is filled with `reason` and `http_status` when the publisher's own
-    page did not give enough.
+    page did not give enough, or with `whole` when a shorter text is the
+    complete article.
 
     Returns (text, source) where source is 'direct', a mirror name, or None.
 
@@ -216,6 +220,10 @@ def fetch_best(
         if not raw:
             continue
         text = _extract_text(raw)
+        if name == "direct" and page_check.is_whole(raw, text):
+            report["whole"] = True
+            _record_direct(attempt=False, success=True)
+            return text, name
         if name == "direct" and not _usable(text, min_chars):
             report["reason"] = page_check.reason_for_page(raw, text)
         if _usable(text, min_chars):
