@@ -365,6 +365,8 @@ than we already had, and those stories still carry a link.
 
 **How many open in full.** `scripts/brave-fulltext.py` runs your searches, opens each result once the way the reader does, and reports the full-article rate by publisher and by reason (refused, paywalled, timeout, no text and so on). Run it where BiteSIze runs. It works on a copy of the database, never prints the key, and costs half a cent per section. `--again FILE` reopens the same stories after a change, for free; `--context` also counts how many of the failures Brave holds text for, at half a cent each.
 
+`scripts/browser-fulltext.py` then retries the failures from those runs in two headless browsers, Chromium and the much smaller [Obscura](https://github.com/h4ckf0r0day/obscura), to test whether a real browser would be worth adding. `--get-obscura` downloads the second one into `output/tools/`. It is an experiment: BiteSIze itself does not use a browser.
+
 ### Picking the day's stories yourself
 
 The expensive half of a run is downloading article bodies and summarising them, and that used to happen to everything the title screen kept — eighty articles to publish twenty-five. Putting the decision between those two phases is both cheaper and more controllable: **only what you keep gets fetched and summarised.**
