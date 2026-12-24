@@ -128,8 +128,7 @@ def find_browsers() -> dict[str, str]:
 def command_for(name: str, path: str, url: str, profile: str) -> list[str]:
     if name == "Obscura":
         return [
-            path, "--user-agent", get_settings().user_agent, "--obey-robots",
-            "--stealth",        # blocks trackers and ads, in this build too
+            path, "--user-agent", get_settings().user_agent, "--stealth",        # blocks trackers and ads, in this build too
             "fetch", url, "--dump", "html", "--quiet", "--timeout", "30",
             # A fixed wait. The default returns before text that arrives late.
             "--wait", "4",
