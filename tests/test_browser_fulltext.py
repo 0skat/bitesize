@@ -13,23 +13,49 @@ import pytest
 
 TEXT = "The committee met on Tuesday and agreed a plan for the harbour wall. " * 15
 
-# Behaves like either browser, picking its behaviour from the URL.
+# Behaves like either browser, picking its behaviour from the URL. As Chromium it
+# answers the debugging protocol on files 3 and 4; as Obscura it prints.
 FAKE = f'''#!{sys.executable}
-import subprocess, sys, time
+import json, os, subprocess, sys, time
 if "--version" in sys.argv:
     sys.exit(0)
-url = next(a for a in sys.argv if a.startswith("https:"))
-if "crash" in url:
-    sys.exit(3)
-if "hang" in url:
-    helper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-    open(sys.argv[0] + ".helper", "w").write(str(helper.pid))
-    time.sleep(30)
 hold = b"x" * 40_000_000
-time.sleep(0.5)
-# "fetch" is Obscura's subcommand, so only Obscura misses the text of these pages.
-good = "good" in url and not ("chromium-only" in url and "fetch" in sys.argv)
-print("<html><body><article><p>" + ({TEXT!r} if good else "Watch") + "</p></article></body></html>")
+
+def look(url):
+    if "crash" in url:
+        sys.exit(3)
+    if "hang" in url:
+        helper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        open(sys.argv[0] + ".helper", "w").write(str(helper.pid))
+        time.sleep(30)
+    time.sleep(0.5)
+    good = "good" in url and not ("chromium-only" in url and "fetch" in sys.argv)
+    text = {TEXT!r} if good else "Watch"
+    return json.dumps(dict(title="T", address=url, finished="stuck" not in url,
+                           html="<html><body><article><p>" + text + "</p></article></body></html>"))
+
+if "--remote-debugging-pipe" not in sys.argv:
+    print(look(next(a for a in sys.argv if a.startswith("https:"))))
+    sys.exit(0)
+url, buffer = "", b""
+def say(**message):
+    os.write(4, json.dumps(message).encode() + bytes(1))
+while chunk := os.read(3, 65536):
+    buffer += chunk
+    while bytes(1) in buffer:
+        line, _, buffer = buffer.partition(bytes(1))
+        ask = json.loads(line)
+        result = dict(targetId="main", sessionId="s")
+        if ask["method"] == "Runtime.evaluate":
+            result = dict(result=dict(value=look(url)))
+        say(id=ask["id"], result=result)
+        if ask["method"] == "Page.navigate":
+            url = ask["params"]["url"]
+            for frame, status in (("main", 503 if "down" in url else 200), ("advert", 404)):
+                say(method="Network.responseReceived", params=dict(
+                    type="Document", frameId=frame, response=dict(status=status)))
+            if "stuck" not in url:
+                say(method="Page.loadEventFired")
 '''
 
 
@@ -45,6 +71,7 @@ def script(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "find_browsers", lambda: {"Chromium": str(fake)})
     monkeypatch.setattr(module, "OUTPUT_DIR", tmp_path)
     (tmp_path / "logs").mkdir()
+    module.LOAD_LIMIT, module.SETTLE = 1, 0.1
     module.fake = str(fake)
     module.both = {"Obscura": str(fake), "Chromium": str(fake)}
 
@@ -101,7 +128,7 @@ def test_every_part_of_the_pass_mark_is_needed(script, change, opened, verdict):
 
 def test_time_is_measured(script):
     page, seconds, *_ = script.render("Chromium", script.fake, "https://n.test/good")
-    assert b"harbour" in page
+    assert "harbour" in page["html"]
     assert seconds >= 0.5
 
 
@@ -114,7 +141,7 @@ def test_memory_is_measured(script):
 def test_a_hung_browser_is_stopped_with_its_helpers(script):
     started = time.monotonic()
     page, *_ = script.render("Chromium", script.fake, "https://n.test/hang", limit=1)
-    assert page == b""
+    assert page == {}
     assert time.monotonic() - started < 5
     helper = Path(f"/proc/{Path(script.fake + '.helper').read_text()}/stat")
     for _ in range(20):                      # the kill is not instant
@@ -129,6 +156,23 @@ def _running(stat):
         return stat.read_text().rsplit(")", 1)[1].split()[0] != "Z"
     except OSError:
         return False
+
+
+def test_a_page_that_never_finishes_loading_is_still_read(script):
+    story = {"url": "https://n.test/good-stuck", "host": "n.test", "reason": "timeout"}
+    got = script.try_story("Chromium", script.fake, story)
+    assert (got["full"], got["finished"]) == (True, False)
+
+
+def test_what_each_page_showed_is_kept(script, tmp_path, capsys):
+    _record(tmp_path, "1", ("down", "server"))
+    assert script.run() == 0
+    out = capsys.readouterr().out
+    # The site's own status, not that of a frame inside the page.
+    assert "status 503, finished loading, 5 characters on the page" in out
+    assert "| Chromium | server |" in out
+    kept = list((tmp_path / "logs").glob("browser-pages-*/n.test-chromium.html"))
+    assert "Watch" in kept[0].read_text()
 
 
 def test_a_browser_that_never_starts_is_not_a_result(script, tmp_path, capsys):
