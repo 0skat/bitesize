@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Would a real browser recover the pages a plain download cannot read?
 
+Measured in December 2026, and the answer was no:
+docs/research/2026-12-25-browser-full-text.md
+
 Takes the failures recorded by scripts/brave-fulltext.py, loads each in two
 headless browsers, and checks for a full article the way the reader does. Then
 prints recoveries, seconds and memory against a pass mark fixed beforehand.

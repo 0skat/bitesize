@@ -93,7 +93,7 @@ Relevance has two modes, and this matters before touching scoring. With `user_in
 - **Tests first** for behavior changes. `pytest tests/ -v` is the gate.
 - **Delivery is best-effort.** Kindle/Books failures must not abort EPUB write.
 - **Stock Kindle has no JavaScript.** Internal links, covers, and reflowable HTML only. See `docs/research/2026-08-14-kindle-interactive-epub.md` before promising interactivity.
-- **Safari Reader** — planned, not built. See [ROADMAP.md](ROADMAP.md) item 1 and `docs/research/2026-08-30-safari-reader-paywall.md`.
+- **No headless browser.** Tested and dropped. See `docs/research/2026-12-25-browser-full-text.md` before proposing one.
 - **The topic vocabulary stays pt-BR.** `tags.TEMAS` is the canonical set and its keys are pt-BR; do not invent new topic labels. Rendering those keys for a reader is separate: `EPUB_LABELS[<lang>]["tema_*"]` holds display strings per language, and `en` / `es` now translate them. Add a display label, never a vocabulary entry.
 - **`wordflow/`** is a separate experimental Next.js app. Do not treat it as part of the digest unless the task names it.
 - **Published default is `main`.** `upstream` is `https://github.com/victor-salles/bitesize`; this fork's own work goes to `origin`. Keep fork changes additive and confined to small files so they rebase on upstream. Do not commit `.env`, `data/`, or `output/`.

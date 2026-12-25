@@ -170,6 +170,12 @@ Adding any of them would cost a fetch per story every morning and contribute not
 
 Verified working wire-service substitutes, each returning real article text: Guardian World (6,130 chars), Deutsche Welle (2,817), France 24 (2,061), CNBC World (1,701). Sky News returns entries but extracts to 0. Guardian World and Deutsche Welle are in the World section.
 
+## Brave sometimes returns a section page instead of a story
+
+Seen on 25 December 2026: an NPR result was the Politics section page, so it
+opened as a "full article" made of unrelated summaries. Found by chance; how often it
+happens has not been measured.
+
 ## Closed here on purpose (do not re-open from old plans)
 
 These were open in `docs/superpowers/plans/2026-05-26-open-source-security-readiness.md`. The code has moved on:
