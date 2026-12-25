@@ -37,11 +37,9 @@ The dashboard **Preview** page loads live headlines per source, and the **Issue*
 
 ## Next
 
-1. **Safari Reader on a rendered page.** A static Readability pass on the same GET bytes did **not** beat trafilatura (DROP — [experiment note](docs/research/2026-08-30-reader-extract-experiment.md)). The remaining bet is headless render, then extract. `scripts/browser-fulltext.py` tests Chromium and Obscura on the Pi against a pass mark set beforehand: at least 3 more full articles per 100 opened, 15 seconds typical, 600 MB peak ([issue 9](https://github.com/0skat/bitesize/issues/9)). The first run, on 24 December 2026, does not count: the script threw away a page if one advert never loaded, and could not see text inside web components. Run again the same day, each browser opened 2 of the 5 pages where 3 were needed, and only Obscura met the time and memory limits. That is too close to settle on 5 pages, so the decision waits for a second day's stories, both days counted together. Background: [Safari Reader note](docs/research/2026-08-30-safari-reader-paywall.md).
+1. **Dashboard previews (still open).** Last digest, a sample AI summary, and the cover JPEG before send. Headline-per-source preview is already in the Preview page.
 
-2. **Dashboard previews (still open).** Last digest, a sample AI summary, and the cover JPEG before send. Headline-per-source preview is already in the Preview page.
-
-3. **More than one pool a day.** The pool mechanism exists; what is missing is fetching through the day and assembling a short morning and evening book from it.
+2. **More than one pool a day.** The pool mechanism exists; what is missing is fetching through the day and assembling a short morning and evening book from it.
 
 4. **Gmail and Calendar on the daily run.** Code is ready; flags are still off. Needs Google OAuth files on the machine (`credentials.json` / `token.json`).
 
@@ -56,5 +54,6 @@ The dashboard **Preview** page loads live headlines per source, and the **Issue*
 
 ## Won't
 
+- A real browser for pages a plain download cannot read (the "Safari Reader" idea). Over two days on the Pi, Chromium and Obscura each opened 3 more pages in 152, one of them not a story — [measurement](docs/research/2026-12-25-browser-full-text.md). A static Readability pass had already failed to beat trafilatura ([experiment note](docs/research/2026-08-30-reader-extract-experiment.md)).
 - Interactive EPUB quizzes or in-book JavaScript on stock Kindle.
 - Treating RSS URLs as untrusted-by-default (this is a personal digest; you pick the feeds).
